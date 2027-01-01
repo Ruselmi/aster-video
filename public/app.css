@@ -178,7 +178,7 @@ a.btn{color:var(--text)}
 .preview{padding-bottom:76px}
 
 /* ===== Chat ala ChatGPT + Download menonjol + FFmpeg ===== */
-#view-chat{padding:0;gap:0;overflow:hidden}
+#view-chat{padding:0;gap:0;overflow:hidden;height:100dvh}
 .chat-top{padding:10px 12px;border-bottom:1px solid var(--line)}
 .model-pill{flex:1;text-align:left;font-weight:800;font-size:16px;padding:8px 10px;border-radius:12px}
 .model-pill:hover{background:var(--card)}
@@ -302,13 +302,13 @@ input[type=range]{accent-color:var(--m3-primary)}
 .progress span{background:var(--m3-primary)}
 .toast{background:var(--m3-on-surface);color:var(--m3-surface);border-radius:999px}
 /* FAB diperluas M3 */
-.fab{position:fixed;right:max(16px,calc(50vw - 224px));bottom:calc(88px + env(safe-area-inset-bottom));z-index:15;
+.fab{position:fixed;right:max(16px,calc(50vw - 224px));bottom:calc(156px + env(safe-area-inset-bottom));z-index:15;
   display:flex;align-items:center;gap:8px;padding:16px 20px;border-radius:20px;
   background:var(--m3-primary-container);color:var(--m3-on-primary-container);font-weight:800;
   box-shadow:0 8px 24px #0007;transition:transform .45s var(--spring)}
 .fab svg{width:24px;height:24px}
 .fab:active{transform:scale(.92)}
-body[data-view="editor"] .fab{display:none}
+body:not([data-view="chat"]) .fab{display:none}
 @media(min-width:900px){.fab{right:32px}}
 /* Pilihan warna dinamis */
 .seed-row{display:flex;gap:8px;flex-wrap:wrap}
@@ -328,3 +328,16 @@ body[data-view="editor"] .fab{display:none}
   .view.active{animation:none}
   .btn,.chip,.mode-tabs button,.fab,.card,.sugg,.ff-op{transition:none}
 }
+
+/* Animasi teks preview sesuai pilihan editor */
+.playing[data-anim="zoom"] h1{animation:zoom-in .7s .1s ease both}
+.playing[data-anim="slide"] h1{animation:slide-in .7s .1s ease both}
+.playing[data-anim="bounce"] h1{animation:bounce-in .8s .1s ease both}
+.playing[data-anim="type"] h1{animation:type-in 1.2s steps(18) both;overflow:hidden;white-space:nowrap}
+@keyframes zoom-in{from{transform:scale(.4);opacity:0}to{transform:scale(1);opacity:1}}
+@keyframes slide-in{from{transform:translateX(-60px);opacity:0}to{transform:none;opacity:1}}
+@keyframes bounce-in{0%{transform:translateY(50px);opacity:0}60%{transform:translateY(-12px);opacity:1}100%{transform:none}}
+@keyframes type-in{from{max-width:0}to{max-width:100%}}
+
+.mode-tabs{scrollbar-width:none}.mode-tabs::-webkit-scrollbar{display:none}
+.clip.ccclip{color:#fde68a}

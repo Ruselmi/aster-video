@@ -22,11 +22,14 @@ let aiEngine=localStorage.getItem('astervideo-ai')||'lokal';
 const voiceOpt={engine:'arbo',voice:''};
 function load(){try{return JSON.parse(localStorage.getItem('astervideo-proj'))}catch{return null}}
 function save(){const n=$('#proj-name');if(n)proj.name=n.value;localStorage.setItem('astervideo-proj',JSON.stringify(proj));renderProjects()}
+let saveTimer=0;function saveSoon(){clearTimeout(saveTimer);saveTimer=setTimeout(save,300)}
 function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;setTimeout(()=>t.hidden=true,2800)}
 function fmt(s){return '0:'+String(Math.floor(s)).padStart(2,'0')}
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function show(view){$$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));document.body.dataset.view=view;location.hash=view;
   if(view==='editor')requestAnimationFrame(()=>setTime(curT));
+  const onTab=document.querySelector('#view-'+view+' .mode-tabs .on');
+  if(onTab)onTab.scrollIntoView({block:'nearest',inline:'center'});
   if(view==='download'){loadDownloads();loadToolStatus()}if(view==='ai')loadAi();if(view==='voice')loadVoiceStatus();if(view==='ffmpeg')loadFfmpegStatus();closeSidebar()}
 $$('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go));
 function chips(el,items,val,cb){el.innerHTML=items.map(([k,v])=>`<button class="chip ${String(val)===String(k)?'on':''}" data-k="${k}">${v}</button>`).join('');
@@ -40,11 +43,11 @@ function apply(){
   $('#pv-badge').textContent=proj.badge;$('#pv-sticker').innerHTML=STICKERS[proj.sticker]||'';
   const pv=$('#preview');
   pv.className='preview theme-'+proj.theme+(playing?' playing':'')+(proj.ratio==='16:9'?' wide':proj.ratio==='1:1'?' square':'');
-  pv.dataset.filter=proj.filter;pv.dataset.overlay=proj.overlay;
+  pv.dataset.filter=proj.filter;pv.dataset.overlay=proj.overlay;pv.dataset.anim=proj.textAnim||'rise';
   $('#pv-cc').style.display=proj.cc?'':'none';
   $('#pv-cc').className='pv-cc cc-'+proj.ccStyle;
   $('#time-dur').textContent=fmt(proj.duration);
-  $('#ruler').innerHTML=Array.from({length:proj.duration+1},(_,i)=>`<span>${i}s</span>`).join('');
+  $('#ruler').innerHTML=Array.from({length:Math.round(proj.duration)+1},(_,i)=>`<span>${i}s</span>`).join('');
   $('#tracks').innerHTML=`
    <div class="track"><label>Video</label><div class="lane"><div class="clip video" data-p="efek">${THEMES[proj.theme]} · ${proj.ratio}</div></div></div>
    <div class="track"><label>Teks</label><div class="lane"><div class="clip teks" data-p="teks">${esc(proj.title)}</div></div></div>
@@ -53,7 +56,7 @@ function apply(){
    <div class="track"><label>Stiker</label><div class="lane"><div class="clip stiker" data-p="stiker">${proj.sticker}</div></div></div>
    <div class="track"><label>Audio</label><div class="lane"><div class="clip audio" data-p="audio">${proj.voiceText?'Narasi Voice Gen':proj.audio==='tanpa'?'Tanpa audio':'Nada '+proj.audio+' (FFmpeg)'}</div></div></div>`;
   $$('.clip').forEach(c=>c.onclick=()=>openPanel(c.dataset.p));
-  setTime(curT);save();
+  setTime(curT);saveSoon();
 }
 function setTime(t){
   curT=Math.max(0,Math.min(proj.duration,t));
@@ -66,8 +69,8 @@ function setTime(t){
   if(lane){const r=lane.getBoundingClientRect(),tr=tl.getBoundingClientRect();
     $('#playhead').style.left=(r.left-tr.left+curT/proj.duration*r.width)+'px'}
 }
-function tick(now){if(!playing)return;const t=(now-t0)/1000;if(t>=proj.duration){setTime(proj.duration);pause();return}setTime(t);raf=requestAnimationFrame(tick)}
-function play(){playing=true;$('#ic-play').hidden=true;$('#ic-pause').hidden=false;$('#preview').classList.add('playing');t0=performance.now()-curT*1000;raf=requestAnimationFrame(tick)}
+function tick(now){if(!playing)return;const t=(now-t0)/1000*(proj.speed||1);if(t>=proj.duration){setTime(proj.duration);pause();return}setTime(t);raf=requestAnimationFrame(tick)}
+function play(){playing=true;$('#ic-play').hidden=true;$('#ic-pause').hidden=false;$('#preview').classList.add('playing');t0=performance.now()-curT*1000/(proj.speed||1);raf=requestAnimationFrame(tick)}
 function pause(){playing=false;$('#ic-play').hidden=false;$('#ic-pause').hidden=true;cancelAnimationFrame(raf)}
 $('#btn-play').onclick=()=>{if(playing)pause();else{if(curT>=proj.duration)setTime(0);play()}};
 $('#timeline').addEventListener('pointerdown',e=>{
@@ -82,8 +85,11 @@ function renderChatOpts(){
   chips($('#opt-template'),[['','Tanpa template'],...TEMPLATES.map(t=>[t.name,t.name])],chatOpt.template,k=>{chatOpt.template=k;renderChatOpts()});
 }
 function addMsg(html,cls='bot'){const d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;$('#chat-log').appendChild(d);d.scrollIntoView({behavior:'smooth',block:'end'});return d}
+let chatSending=false;
 $('#btn-chat-send').onclick=async()=>{
+  if(chatSending)return;
   const prompt=$('#chat-prompt').value.trim();if(!prompt)return toast('Tulis prompt dulu');
+  chatSending=true;$('#btn-chat-send').disabled=true;
   addMsg(esc(prompt),'user');saveHistory(prompt);
   const greet=$('#chat-greet');if(greet)greet.hidden=true;
   $('#chat-prompt').value='';autoGrow();
@@ -111,6 +117,7 @@ $('#btn-chat-send').onclick=async()=>{
   }catch(e){wait.innerHTML='Gagal: '+esc(e.message)+' — backend lokal belum jalan, editor tetap bisa dipakai.';
     proj={...DEFAULT,name:prompt.slice(0,30),title:prompt.slice(0,42),sub:prompt,ratio:chatOpt.ratio,duration:chatOpt.duration,theme:chatOpt.style,transition:chatOpt.transition,ccText:prompt};
     curT=0;apply()}
+  chatSending=false;$('#btn-chat-send').disabled=false;
 };
 /* ===== Beranda template/proyek ===== */
 $('#templates').innerHTML=TEMPLATES.map((t,i)=>`<button class="tpl theme-${t.theme}" data-i="${i}">${t.name}<small>${t.desc}</small></button>`).join('');
@@ -211,9 +218,11 @@ async function renderInto(box,btn){
   try{
     const r=await fetch('/api/render',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(proj)});
     const job=await r.json();if(!r.ok)throw new Error(job.error||('HTTP '+r.status));
-    for(;;){
+    for(let poll=0;;poll++){
+      if(poll>900)throw new Error('Render terlalu lama (timeout 10 menit)');
       await new Promise(s=>setTimeout(s,700));
-      const j=await (await fetch('/api/jobs/'+job.id)).json();
+      const jr=await fetch('/api/jobs/'+job.id);
+      const j=await jr.json();if(!jr.ok)throw new Error(j.error||('HTTP '+jr.status));
       bar.style.width=Math.max(4,j.progress||0)+'%';
       st.textContent=j.status==='done'?'Selesai.':j.status==='error'?'Gagal: '+j.error:`Merender ${j.width||''}×${j.height||''}… ${Math.round(j.progress||0)}% ${j.message||''}`;
       if(j.status==='done'){
@@ -442,10 +451,12 @@ async function ffUpload(file){
     {method:'POST',body:file});
   const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j;
 }
+$('#ff-input').addEventListener('change',e=>{if(!e.target.files[0])ffFile=null});
+$('#ff-input2').addEventListener('change',e=>{if(!e.target.files[0])ffFile2=null});
 $('#ff-use-example').onclick=async()=>{
   try{const j=await (await fetch('/api/ffmpeg/example',{method:'POST'})).json();
     if(j.error)throw new Error(j.error);
-    ffFile=j.file;toast(`Contoh siap: ${j.duration.toFixed(1)} detik`);
+    ffFile=j.file;ffFile2=null;$('#ff-input').value='';$('#ff-input2').value='';toast(`Contoh siap: ${j.duration.toFixed(1)} detik`);
   }catch(e){toast('Gagal: '+e.message)}
 };
 $('#ff-run').onclick=async e=>{
@@ -463,9 +474,11 @@ $('#ff-run').onclick=async e=>{
     const job=await r.json();if(!r.ok)throw new Error(job.error||r.status);
     box.innerHTML=`<div class="progress"><span style="width:4%"></span></div><p class="muted small">FFmpeg ${ffOp}…</p>`;
     const bar=box.querySelector('.progress span'),st=box.querySelector('p');
-    for(;;){
+    for(let poll=0;;poll++){
+      if(poll>1000)throw new Error('FFmpeg terlalu lama (timeout 10 menit)');
       await new Promise(s=>setTimeout(s,600));
-      const j=await (await fetch('/api/jobs/'+job.id)).json();
+      const jr=await fetch('/api/jobs/'+job.id);
+      const j=await jr.json();if(!jr.ok)throw new Error(j.error||('HTTP '+jr.status));
       bar.style.width=Math.max(4,j.progress||0)+'%';
       if(j.status==='done'){
         const media=j.url.endsWith('.mp3')?`<audio controls src="${j.url}" style="width:100%"></audio>`
