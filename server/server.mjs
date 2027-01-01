@@ -542,7 +542,9 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/render' && req.method === 'POST') {
       if (!BIN) return send(res, 503, JSON.stringify({error: 'Binary Bloodmotion tidak ditemukan. Lihat README.'}));
-      const p = await readJson(req);
+      const body = await readJson(req);
+      const p = body.project && typeof body.project === 'object' ? {...body.project, ...body, project: undefined} : body;
+      if (!p.quality && p.resolution) p.quality = p.resolution;
       const job = {id: 'job-' + Date.now().toString(36) + '-' + (++seq), status: 'rendering', progress: 2, message: 'Antre…'};
       jobs.set(job.id, job);
       renderJob(job, p).catch(e => { job.status = 'error'; job.error = e.message; });
