@@ -62,6 +62,7 @@ jobs:
                --prefix="$PREFIX" --target-os=android --arch=$ARCH --cpu=$CPU \
                --enable-cross-compile --cross-prefix=$CROSS \
                --cc=$CC --sysroot=$TC/sysroot --pkg-config=pkg-config \
+               --ar=$TC/bin/llvm-ar --ranlib=$TC/bin/llvm-ranlib --strip=$TC/bin/llvm-strip --nm=$TC/bin/llvm-nm \
                --enable-static --disable-shared --enable-pic \
                --disable-doc --disable-ffplay --disable-avdevice --disable-network \
                --enable-ffmpeg --enable-ffprobe --enable-libfreetype \
