@@ -341,3 +341,101 @@ body:not([data-view="chat"]) .fab{display:none}
 
 .mode-tabs{scrollbar-width:none}.mode-tabs::-webkit-scrollbar{display:none}
 .clip.ccclip{color:#fde68a}
+
+/* ===== UI/UX v2: hierarki, terang/gelap, dialog, skeleton, sentuh ===== */
+:root{--space:16px;--touch:44px;--shadow:0 10px 30px rgba(0,0,0,.28)}
+html[data-mode="light"]{
+  --m3-primary:#6750a4;--m3-on-primary:#fff;--m3-primary-container:#eaddff;--m3-on-primary-container:#21005d;
+  --m3-secondary-container:#e8def8;--m3-on-secondary-container:#1d192b;
+  --m3-tertiary:#7d5260;--m3-tertiary-container:#ffd8e4;--m3-on-tertiary-container:#31111d;
+  --m3-surface:#fef7ff;--m3-surface-container:#f3edf7;--m3-surface-container-high:#ece6f0;
+  --m3-on-surface:#1d1b20;--m3-on-surface-variant:#49454f;--m3-outline:#79747e;--m3-outline-variant:#cac4d0;
+  --bg:var(--m3-surface);--card:var(--m3-surface-container);--card2:var(--m3-surface-container-high);
+  --text:var(--m3-on-surface);--muted:var(--m3-on-surface-variant);--line:var(--m3-outline-variant);
+  --shadow:0 10px 28px rgba(103,80,164,.16);
+}
+html[data-mode="light"][data-seed="koral"]{--m3-primary:#a33b12;--m3-primary-container:#ffdbcf;--m3-on-primary-container:#3a0b00;--m3-surface:#fff8f6;--m3-surface-container:#fceee9;--m3-surface-container-high:#f7e4dc}
+html[data-mode="light"][data-seed="laut"]{--m3-primary:#0b57d0;--m3-primary-container:#d3e3fd;--m3-on-primary-container:#041e49;--m3-surface:#f8faff;--m3-surface-container:#edf2fa;--m3-surface-container-high:#e1e9f5}
+html[data-mode="light"][data-seed="senja"]{--m3-primary:#8a4d00;--m3-primary-container:#ffe0b8;--m3-on-primary-container:#2e1500;--m3-surface:#fffaf3;--m3-surface-container:#f7eee1;--m3-surface-container-high:#f0e2cf}
+body{transition:background .3s,color .3s;line-height:1.5}
+#app{box-shadow:var(--shadow)}
+/* Hierarki & spacing */
+.chat-scroll{padding:20px 16px 24px;gap:16px;scroll-padding-bottom:24px}
+.chat-scroll>h2,.view>h2{margin-top:10px}
+.brand small{font-size:13px}
+.card{padding:18px;gap:8px;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.sugg{min-height:76px;padding:16px;font-size:14px}
+.tpl{min-height:104px}
+.proj{padding:14px}
+.mode-tabs{position:sticky;top:8px;z-index:5;box-shadow:var(--shadow)}
+.mode-tabs button{min-height:var(--touch)}
+.topbar{min-height:56px}
+.model-pill{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}
+.composer textarea{line-height:1.4;min-height:44px}
+.composer textarea::placeholder{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.download-banner{padding:16px 18px;box-shadow:var(--shadow)}
+.fab{bottom:calc(178px + env(safe-area-inset-bottom))}
+.chat-greet{padding-top:26px}
+.chat-greet h1{text-wrap:balance}
+/* Fokus & aksesibilitas */
+:focus-visible{outline:3px solid var(--m3-primary);outline-offset:2px;border-radius:12px}
+button{min-height:0}
+.iconbtn,.sendbtn,.playbtn{min-width:var(--touch);min-height:var(--touch)}
+.chip{min-height:40px}
+.toolbar button{min-height:56px;padding:8px 2px}
+input,textarea{min-height:48px}
+input[type=range]{min-height:44px}
+@media(forced-colors:active){.chip.on,.mode-tabs button.on,.toolbar button.on{outline:2px solid Highlight}}
+/* Empty state + skeleton */
+.empty-state{display:grid;gap:4px;justify-items:center;text-align:center;padding:28px 18px;border:1.5px dashed var(--m3-outline);border-radius:28px;color:var(--m3-on-surface-variant)}
+.empty-state strong{color:var(--m3-on-surface);font-size:16px}
+.skeleton{display:grid;gap:10px}
+.skel{height:92px;border-radius:28px;background:linear-gradient(100deg,var(--m3-surface-container) 40%,var(--m3-surface-container-high) 50%,var(--m3-surface-container) 60%);background-size:200% 100%;animation:shimmer 1.3s infinite}
+@keyframes shimmer{to{background-position:-200% 0}}
+/* Toast */
+.toast{display:flex;align-items:center;gap:8px;animation:toast-in .45s var(--spring) both;box-shadow:var(--shadow);z-index:60}
+.toast::before{content:"✓";display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--m3-primary);color:var(--m3-on-primary);font-size:14px;flex:none}
+@keyframes toast-in{from{opacity:0;transform:translate(-50%,16px) scale(.95)}}
+/* Dialog ekspor M3 */
+#export-dialog{border:0;border-radius:32px;padding:24px;width:min(92vw,440px);max-height:88dvh;overflow:auto;background:var(--m3-surface-container);color:var(--m3-on-surface);box-shadow:var(--shadow)}
+#export-dialog::backdrop{background:rgba(0,0,0,.55);backdrop-filter:blur(3px)}
+#export-dialog[open]{animation:dialog-in .45s var(--spring) both}
+@keyframes dialog-in{from{opacity:0;transform:translateY(28px) scale(.96)}}
+.dialog-head{display:flex;justify-content:space-between;gap:12px;align-items:start;margin-bottom:16px}
+.dialog-head h2{margin:0}
+.export-meta{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:16px 0}
+.export-meta div{background:var(--m3-surface-container-high);border-radius:18px;padding:12px}
+.export-meta small{display:block;color:var(--m3-on-surface-variant)}
+#export-result{margin-top:14px;display:grid;gap:10px}
+/* Editor: preview lebih besar, timeline enak disentuh */
+.stage{padding:8px 12px 2px}
+#view-editor .preview{width:min(70vw,340px);max-height:50dvh}
+#view-editor .preview.wide{width:min(94vw,460px)}
+#view-editor .preview.square{width:min(84vw,360px)}
+.transport{padding:4px 0 6px}
+.playbtn{width:54px;height:54px}
+.timeline{padding:10px 12px 14px;touch-action:none;cursor:ew-resize}
+#view-editor .lane{height:38px;border-radius:14px}
+.track label{font-size:12px;font-weight:700}
+.clip{min-height:32px;padding:0 12px;font-size:12px}
+.playhead{width:3px;border-radius:99px;background:var(--m3-primary)}
+.playhead span{left:-9px;width:21px;height:21px;background:var(--m3-primary);border:3px solid var(--m3-on-primary)}
+.ruler{font-size:11px;margin-left:58px}
+.sheet{box-shadow:0 -12px 36px rgba(0,0,0,.25)}
+.sheet::before{content:"";width:44px;height:5px;border-radius:99px;background:var(--m3-outline);justify-self:center}
+.toolbar{padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+@media(max-height:700px){#view-editor .preview{max-height:42dvh;width:min(58vw,280px)}#view-editor .lane{height:32px}}
+@media(prefers-reduced-motion:reduce){
+  .skel{animation:none}.toast,#export-dialog[open]{animation:none}
+  body{transition:none}
+}
+/* Koreksi screenshot: toolbar editor harus utuh, FAB tidak menimpa saran */
+#view-editor .preview{width:min(64vw,320px);max-height:44dvh}
+#view-editor .lane{height:34px}
+.timeline{padding:8px 12px 10px}
+.transport{padding:2px 0 4px}
+.fab{padding:14px;border-radius:18px;bottom:calc(168px + env(safe-area-inset-bottom))}
+.fab span{display:none}
+.chat-scroll{padding-bottom:110px}
+.chat-greet{padding-top:14px}
+.sugg{min-height:68px}

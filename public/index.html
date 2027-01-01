@@ -26,6 +26,8 @@
     <button class="side-link" data-go="editor">Editor Mode</button>
     <button class="side-link" data-go="ffmpeg">Alat FFmpeg</button>
     <button class="side-link" data-go="voice">Voice Gen</button>
+    <h3>Tampilan</h3>
+    <button class="side-link" id="btn-mode" aria-pressed="false">☀ Mode terang</button>
     <h3>Warna dinamis</h3>
     <div class="seed-row" id="seed-row" role="group" aria-label="Pilih warna dinamis Material 3">
       <button class="seed" data-seed="ungu" aria-label="Ungu"><span style="background:linear-gradient(135deg,#ff4d6d,#7c5cff)"></span>Ungu</button>
@@ -71,7 +73,7 @@
       </div>
       <div class="composer">
         <button class="iconbtn" id="btn-opts" aria-label="Opsi video" title="Opsi video">+</button>
-        <textarea id="chat-prompt" rows="1" placeholder="Minta buat video…"></textarea>
+        <textarea id="chat-prompt" rows="1" placeholder="Minta buat video…" aria-label="Prompt buat video"></textarea>
         <button class="sendbtn" id="btn-chat-send" aria-label="Kirim"><svg viewBox="0 0 24 24"><path d="M12 19V6m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       </div>
       <p class="composer-note">Generator lokal + Bloodmotion. Hasil bisa di-Export atau di-Edit di timeline.</p>
@@ -120,15 +122,15 @@
     <header class="topbar"><div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12" fill="none" stroke="#fff" stroke-width="2"/><circle cx="6.5" cy="18" r="2.5" fill="#fff"/><circle cx="16.5" cy="16" r="2.5" fill="#fff"/></svg></span>
       <div><strong>Voice Gen</strong><small>AsterTTS 3 mesin · API lokal</small></div></div></header>
     <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button data-go="download">Download</button><button class="on" data-go="voice">Voice</button><button data-go="ai">AI</button><button data-go="ffmpeg">FFmpeg</button></div>
-    <div class="field"><label>Teks narasi (juga jadi CC)</label>
+    <div class="field"><label for="voice-text">Teks narasi (juga jadi CC)</label>
       <textarea id="voice-text" rows="3">Halo, ini narasi AsterVideo dalam bahasa Indonesia.</textarea></div>
     <div class="opt-row" id="voice-engine"></div>
     <div class="opt-row" id="voice-name"></div>
-    <div class="field"><label>Kecepatan <span id="voice-speed-val">1.0×</span></label>
+    <div class="field"><label for="voice-speed">Kecepatan <span id="voice-speed-val">1.0×</span></label>
       <input type="range" id="voice-speed" min="0.6" max="1.6" step="0.1" value="1"></div>
     <button class="btn primary big" id="btn-voice-gen">Buat Suara</button>
     <p class="muted small" id="voice-status">Memeriksa mesin AsterTTS…</p>
-    <div id="voice-result"></div>
+    <div id="voice-result"><div class="empty-state"><strong>Belum ada suara</strong><small>Tulis narasi, pilih mesin, lalu tekan Buat Suara.</small></div></div>
     <button class="btn" id="btn-voice-use">Pakai sebagai narasi + CC proyek</button>
     <p class="muted small">API lokal: <code>POST /api/voice {text,engine,voice,speed}</code> · <code>GET /api/voice/status</code> · <code>POST /api/captions</code></p>
   </section>
@@ -147,14 +149,14 @@
       <div><strong>Alat FFmpeg</strong><small>Semua fitur video · FFmpeg sistem LGPL</small></div></div></header>
     <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button data-go="download">Download</button><button data-go="voice">Voice</button><button data-go="ai">AI</button><button class="on" data-go="ffmpeg">FFmpeg</button></div>
     <p class="muted small" id="ffmpeg-status">Memeriksa FFmpeg…</p>
-    <div class="field"><label>File video utama</label><input type="file" id="ff-input" accept="video/*,audio/*"></div>
-    <div class="field"><label>File kedua (musik / video gabung / gambar watermark)</label><input type="file" id="ff-input2" accept="video/*,audio/*,image/*"></div>
+    <div class="field"><label for="ff-input">File video utama</label><input type="file" id="ff-input" accept="video/*,audio/*"></div>
+    <div class="field"><label for="ff-input2">File kedua (musik / video gabung / gambar watermark)</label><input type="file" id="ff-input2" accept="video/*,audio/*,image/*"></div>
     <button class="btn" id="ff-use-example">Pakai contoh video bawaan</button>
     <label class="muted small">Operasi</label>
     <div class="ff-grid" id="ff-ops"></div>
     <div id="ff-params"></div>
     <button class="btn primary big" id="ff-run">Jalankan FFmpeg</button>
-    <div id="ff-result"></div>
+    <div id="ff-result"><div class="empty-state"><strong>Belum ada hasil</strong><small>Pilih file atau contoh bawaan, pilih operasi, lalu jalankan.</small></div></div>
     <p class="muted small">API: <code>POST /api/ffmpeg/upload?name=file.mp4</code> · <code>POST /api/ffmpeg {op,input,input2,params}</code> · progres di <code>GET /api/jobs/:id</code></p>
   </section>
 
@@ -211,7 +213,16 @@
   <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg>
   <span>Buat video</span>
 </button>
-<div class="toast" id="toast" hidden></div>
+<dialog id="export-dialog" aria-labelledby="export-title">
+  <div class="dialog-head"><div><h2 id="export-title">Ekspor video</h2><p class="muted small" id="export-summary"></p></div>
+  <button class="iconbtn" id="export-close" aria-label="Tutup dialog ekspor">✕</button></div>
+  <label class="muted small">Resolusi</label>
+  <div class="chips" id="export-quality"></div>
+  <div class="export-meta" id="export-meta"></div>
+  <button class="btn primary big" id="export-render">Render dengan Bloodmotion</button>
+  <div id="export-result"></div>
+</dialog>
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 <script src="app.js"></script>
 </body>
 </html>

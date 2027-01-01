@@ -36,6 +36,13 @@ offline; ekspor tetap butuh backend.
 
 ## Fitur
 
+- **UI/UX Material 3 Expressive v2**: hierarki/spacing, mode terang/gelap
+  (sidebar → Tampilan, tersimpan), dialog ekspor (resolusi + ringkasan
+  transisi/CC/audio), empty state, skeleton loading, toast berikon,
+  preview editor lebih besar, timeline scrub sentuh (seret playhead),
+  target sentuh ≥44px, fokus keyboard terlihat, chip `aria-pressed`,
+  animasi pegas hormat `prefers-reduced-motion`.
+
 - **Chat Mode ala ChatGPT**: sidebar riwayat, saran prompt, composer membulat,
   streaming, banner **Download** menonjol di awal (OpenCode pertama), prompt →
   hasil generate dengan tombol **Export** / **Edit**,

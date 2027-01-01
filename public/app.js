@@ -23,16 +23,16 @@ const voiceOpt={engine:'arbo',voice:''};
 function load(){try{return JSON.parse(localStorage.getItem('astervideo-proj'))}catch{return null}}
 function save(){const n=$('#proj-name');if(n)proj.name=n.value;localStorage.setItem('astervideo-proj',JSON.stringify(proj));renderProjects()}
 let saveTimer=0;function saveSoon(){clearTimeout(saveTimer);saveTimer=setTimeout(save,300)}
-function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;setTimeout(()=>t.hidden=true,2800)}
+let toastTimer=0;function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;t.style.animation='none';void t.offsetWidth;t.style.animation='';clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,3200)}
 function fmt(s){return '0:'+String(Math.floor(s)).padStart(2,'0')}
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-function show(view){$$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));document.body.dataset.view=view;location.hash=view;
+function show(view){$$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));document.body.dataset.view=view;location.hash=view;$$('.mode-tabs button').forEach(b=>{const on=b.dataset.go===view;b.classList.toggle('on',on);if(on)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});
   if(view==='editor')requestAnimationFrame(()=>setTime(curT));
   const onTab=document.querySelector('#view-'+view+' .mode-tabs .on');
   if(onTab)onTab.scrollIntoView({block:'nearest',inline:'center'});
   if(view==='download'){loadDownloads();loadToolStatus()}if(view==='ai')loadAi();if(view==='voice')loadVoiceStatus();if(view==='ffmpeg')loadFfmpegStatus();closeSidebar()}
 $$('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go));
-function chips(el,items,val,cb){el.innerHTML=items.map(([k,v])=>`<button class="chip ${String(val)===String(k)?'on':''}" data-k="${k}">${v}</button>`).join('');
+function chips(el,items,val,cb){el.innerHTML=items.map(([k,v])=>`<button class="chip ${String(val)===String(k)?'on':''}" data-k="${k}" aria-pressed="${String(val)===String(k)}">${v}</button>`).join('');
   el.querySelectorAll('.chip').forEach(b=>b.onclick=()=>cb(b.dataset.k))}
 /* ===== Editor apply ===== */
 function captionsLocal(text,dur){const w=String(text||'').replace(/\s+/g,' ').trim().split(' ').filter(Boolean);if(!w.length)return[];
@@ -73,9 +73,13 @@ function tick(now){if(!playing)return;const t=(now-t0)/1000*(proj.speed||1);if(t
 function play(){playing=true;$('#ic-play').hidden=true;$('#ic-pause').hidden=false;$('#preview').classList.add('playing');t0=performance.now()-curT*1000/(proj.speed||1);raf=requestAnimationFrame(tick)}
 function pause(){playing=false;$('#ic-play').hidden=false;$('#ic-pause').hidden=true;cancelAnimationFrame(raf)}
 $('#btn-play').onclick=()=>{if(playing)pause();else{if(curT>=proj.duration)setTime(0);play()}};
-$('#timeline').addEventListener('pointerdown',e=>{
-  const lane=e.target.closest('.lane')||$('#timeline .lane');if(!lane)return;
-  const r=lane.getBoundingClientRect();pause();setTime((e.clientX-r.left)/r.width*proj.duration)});
+let scrubbing=false;
+function scrubTo(e){const lane=$('#timeline .lane');if(!lane)return;const r=lane.getBoundingClientRect();
+  setTime((e.clientX-r.left)/r.width*proj.duration)}
+$('#timeline').addEventListener('pointerdown',e=>{scrubbing=true;pause();
+  try{e.currentTarget.setPointerCapture(e.pointerId)}catch{} scrubTo(e)});
+$('#timeline').addEventListener('pointermove',e=>{if(scrubbing)scrubTo(e)});
+['pointerup','pointercancel'].forEach(ev=>$('#timeline').addEventListener(ev,()=>scrubbing=false));
 /* ===== Chat Mode ===== */
 function renderChatOpts(){
   chips($('#opt-ratio'),[['9:16','9:16 Vertikal'],['16:9','16:9 Lebar'],['1:1','1:1 Kotak']],chatOpt.ratio,k=>{chatOpt.ratio=k;renderChatOpts()});
@@ -113,7 +117,7 @@ $('#btn-chat-send').onclick=async()=>{
     drawQuality();
     typeNote(wait.querySelector('[data-note]'));
     wait.querySelector('#chat-edit').onclick=()=>show('editor');
-    wait.querySelector('#chat-export').onclick=()=>renderInto(wait.querySelector('#chat-result'),wait.querySelector('#chat-export'));
+    wait.querySelector('#chat-export').onclick=()=>openExportDialog();
   }catch(e){wait.innerHTML='Gagal: '+esc(e.message)+' — backend lokal belum jalan, editor tetap bisa dipakai.';
     proj={...DEFAULT,name:prompt.slice(0,30),title:prompt.slice(0,42),sub:prompt,ratio:chatOpt.ratio,duration:chatOpt.duration,theme:chatOpt.style,transition:chatOpt.transition,ccText:prompt};
     curT=0;apply()}
@@ -210,7 +214,7 @@ function openPanel(name){
 function closeSheet(){$('#sheet').hidden=true;$$('.toolbar button').forEach(b=>b.classList.remove('on'))}
 $$('.toolbar button').forEach(b=>b.onclick=()=>openPanel(b.dataset.panel));
 $('#sheet-close').onclick=closeSheet;
-$('#btn-export-top').onclick=()=>openPanel('ekspor');
+$('#btn-export-top').onclick=()=>openExportDialog();
 async function renderInto(box,btn){
   btn.disabled=true;
   box.innerHTML=`<div class="progress"><span style="width:4%"></span></div><p class="muted small">Mengirim proyek ${proj.quality} ke backend…</p>`;
@@ -239,7 +243,7 @@ async function renderInto(box,btn){
 /* ===== Download ===== */
 const mb=b=>b==null?'—':(b/1048576).toFixed(1)+' MB';
 async function loadDownloads(){
-  const el=$('#download-list');el.innerHTML='<p class="muted small">Memuat katalog…</p>';
+  const el=$('#download-list');el.innerHTML='<div class="skeleton" aria-label="Memuat katalog"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>';
   try{
     const j=await (await fetch('/api/downloads')).json();
     el.innerHTML=j.packs.map(p=>`<div class="card"><strong>${esc(p.name)}</strong>
@@ -291,7 +295,7 @@ $('#btn-voice-use').onclick=()=>{proj.voiceText=$('#voice-text').value.trim();pr
   proj.voiceEngine=voiceOpt.engine;proj.voiceName=voiceOpt.voice;proj.cc=true;apply();toast('Narasi + CC dipasang ke proyek');show('editor')};
 /* ===== Mesin AI ===== */
 async function loadAi(){
-  const el=$('#ai-list');el.innerHTML='<p class="muted small">Memeriksa mesin…</p>';
+  const el=$('#ai-list');el.innerHTML='<div class="skeleton" aria-label="Memeriksa mesin AI"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>';
   try{
     const j=await (await fetch('/api/ai/status')).json();
     el.innerHTML=j.engines.map(e=>`<div class="card ${aiEngine===e.id?'sel':''}"><strong>${esc(e.name)}</strong>
@@ -493,3 +497,53 @@ $('#ff-run').onclick=async e=>{
   }catch(err){box.innerHTML='<p class="muted small">Gagal: '+esc(err.message)+'</p>'}
   e.target.disabled=false;
 };
+
+/* ===== UI/UX v2: mode terang/gelap + dialog ekspor ===== */
+function paintMode(mode){
+  document.documentElement.dataset.mode=mode;
+  const b=$('#btn-mode');
+  if(b){b.textContent=mode==='light'?'☾ Mode gelap':'☀ Mode terang';b.setAttribute('aria-pressed',mode==='light')}
+  const colors={ungu:'#17121f',koral:'#1f1210',laut:'#0f141c',senja:'#1c140d'};
+  const light={ungu:'#fef7ff',koral:'#fff8f6',laut:'#f8faff',senja:'#fffaf3'};
+  const seed=document.documentElement.dataset.seed||'ungu';
+  const meta=document.querySelector('meta[name="theme-color"]');
+  if(meta)meta.content=(mode==='light'?light:colors)[seed]||colors.ungu;
+}
+paintMode(new URLSearchParams(location.search).get('mode')||localStorage.getItem('astervideo-mode')||'dark');
+const btnMode=$('#btn-mode');
+if(btnMode)btnMode.onclick=()=>{
+  const next=document.documentElement.dataset.mode==='light'?'dark':'light';
+  localStorage.setItem('astervideo-mode',next);paintMode(next);
+  toast(next==='light'?'Mode terang aktif':'Mode gelap aktif');
+};
+const RES={'720p':[720,1280],'1080p':[1080,1920],'2k':[1440,2560],'4k':[2160,3840]};
+function exportDims(){
+  let [w,h]=RES[proj.quality]||RES['720p'];
+  if(proj.ratio==='16:9')[w,h]=[h,w];
+  if(proj.ratio==='1:1')w=h=Math.min(w,h);
+  return [w,h];
+}
+function paintExportDialog(){
+  const [w,h]=exportDims();
+  $('#export-summary').textContent=`${proj.name} · ${proj.ratio} · ${proj.duration} detik`;
+  $('#export-meta').innerHTML=
+    `<div><small>Resolusi</small><strong>${w}×${h}</strong></div>`+
+    `<div><small>Transisi</small><strong>${TRANSITIONS[proj.transition]}</strong></div>`+
+    `<div><small>CC</small><strong>${proj.cc?'Burn-in + SRT':'Mati'}</strong></div>`+
+    `<div><small>Audio</small><strong>${proj.voiceText?'Narasi Voice Gen':proj.audio}</strong></div>`;
+  chips($('#export-quality'),[['720p','720p'],['1080p','1080p'],['2k','2K'],['4k','4K']],
+    proj.quality,k=>{proj.quality=k;save();paintExportDialog()});
+}
+function openExportDialog(){
+  paintExportDialog();$('#export-result').innerHTML='';
+  const d=$('#export-dialog');
+  if(typeof d.showModal==='function'){if(!d.open)d.showModal()}else d.setAttribute('open','');
+}
+$('#export-close').onclick=()=>$('#export-dialog').close();
+$('#export-dialog').addEventListener('click',e=>{
+  const d=e.currentTarget,r=d.getBoundingClientRect();
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();
+});
+$('#export-render').onclick=e=>renderInto($('#export-result'),e.target);
+
+if(new URLSearchParams(location.search).get('dialog')==='export')openExportDialog();
