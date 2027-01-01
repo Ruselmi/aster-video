@@ -27,9 +27,11 @@ jobs:
           curl -fsS http://127.0.0.1:8799/manifest.webmanifest > /dev/null
           kill $(cat /tmp/pid)
       - uses: actions/upload-artifact@v4
-        with: { name: astervideo-backend-rust, path: |
-          astervideo-backend-linux-x86_64
-          SHA256SUMS-rust.txt }
+        with:
+          name: astervideo-backend-rust
+          path: |
+            astervideo-backend-linux-x86_64
+            SHA256SUMS-rust.txt
       - name: Rilis backend Rust
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
