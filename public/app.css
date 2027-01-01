@@ -447,3 +447,7 @@ input[type=range]{min-height:44px}
 #btn-think.on{background:var(--primary,#7c5cff);color:#fff}
 #view-terminal,#view-upgrade{padding:16px 16px 32px;gap:12px;overflow:auto;overflow-x:hidden}
 #view-terminal .row,#view-upgrade .row{flex-wrap:wrap}
+
+/* Install di app: baris tombol membungkus, status tidak terpotong */
+.card .row{flex-wrap:wrap;align-items:center}
+.card .row .muted{flex:1 1 140px}

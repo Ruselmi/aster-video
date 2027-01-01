@@ -137,10 +137,10 @@ jobs:
       - name: Rilis APK
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          NOTES="APK debug/test-signed LGPL-3.0, jalan langsung di HP tanpa laptop: backend Rust + FFmpeg LGPL (build sendiri, tanpa GPL/nonfree) dibundel arm64-v8a + armeabi-v7a, terminal shell asli di app, render lokal FFmpeg + CC (Bloodmotion tidak ada build Android, jadi mesin render HP adalah FFmpeg; backend PC hanya opsi). Pilih arm64-v8a untuk HP modern, armeabi-v7a untuk 32-bit, atau universal."
-          if gh release view v0.2.0-apk >/dev/null 2>&1; then
-            gh release upload v0.2.0-apk dist/* --clobber
-            gh release edit v0.2.0-apk --notes "$NOTES"
+          NOTES="Perbaikan: tombol Install benar-benar menginstall di dalam app (OpenCode/Kilo/Bloodmotion/FFmpeg/installer Linux unduh resmi+checksum+status), situs hanya tautan sekunder. APK debug/test-signed LGPL-3.0, jalan langsung di HP tanpa laptop: backend Rust + FFmpeg LGPL (build sendiri, tanpa GPL/nonfree) dibundel arm64-v8a + armeabi-v7a, terminal shell asli di app, render lokal FFmpeg + CC (Bloodmotion tidak ada build Android, jadi mesin render HP adalah FFmpeg; backend PC hanya opsi). Pilih arm64-v8a untuk HP modern, armeabi-v7a untuk 32-bit, atau universal."
+          if gh release view v0.2.1-apk >/dev/null 2>&1; then
+            gh release upload v0.2.1-apk dist/* --clobber
+            gh release edit v0.2.1-apk --notes "$NOTES"
           else
-            gh release create v0.2.0-apk dist/* --title "AsterVideo APK v0.2.0 — jalan langsung di HP (arm64 + arm32 + universal)" --notes "$NOTES"
+            gh release create v0.2.1-apk dist/* --title "AsterVideo APK v0.2.1 — jalan langsung di HP (arm64 + arm32 + universal)" --notes "$NOTES"
           fi

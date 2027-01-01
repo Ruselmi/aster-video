@@ -48,6 +48,16 @@ fn which(name: &str) -> Option<PathBuf> {
         let p = PathBuf::from(name);
         return if p.exists() { Some(p) } else { None };
     }
+    if let Ok(r) = std::env::var("ASTERVIDEO_ROOT") {
+        let p = PathBuf::from(r).join("tools/bin").join(name);
+        if p.is_file() { return Some(p); }
+    }
+    if let Ok(h) = std::env::var("HOME") {
+        for p in [PathBuf::from(&h).join(".capy/bin").join(name),
+                  PathBuf::from(&h).join(".local/bin").join(name)] {
+            if p.is_file() { return Some(p); }
+        }
+    }
     let path = std::env::var_os("PATH")?;
     for dir in std::env::split_paths(&path) {
         let p = dir.join(name);
@@ -729,9 +739,7 @@ fn install_ai_integrations(cfg: &Cfg) -> Value {
            "mcpServer": mcp_server.to_string_lossy(), "mcpAda": mcp_server.exists()})
 }
 fn latest_github(repo: &str) -> Option<String> {
-    let o = Command::new("curl").args(["-s", "-m", "4", "-H", "Accept: application/vnd.github+json",
-        &format!("https://api.github.com/repos/{}/releases/latest", repo)]).output().ok()?;
-    let v: Value = serde_json::from_slice(&o.stdout).ok()?;
+    let v = http_get_json(&format!("https://api.github.com/repos/{}/releases/latest", repo)).ok()?;
     v.get("tag_name").and_then(|x| x.as_str()).map(|x| x.to_string())
 }
 fn cmd_version(bin: Option<PathBuf>, arg: &str) -> Option<String> {
@@ -878,9 +886,18 @@ fn dir_bytes(d: &Path) -> u64 {
     n
 }
 fn sha256_file(f: &Path) -> String {
-    Command::new("sha256sum").arg(f).output().ok()
-        .map(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().next().unwrap_or("").to_string())
-        .unwrap_or_default()
+    use sha2::{Digest, Sha256};
+    let mut file = match std::fs::File::open(f) { Ok(x) => x, Err(_) => return String::new() };
+    let mut h = Sha256::new();
+    let mut buf = [0u8; 65536];
+    loop {
+        match file.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => h.update(&buf[..n]),
+            Err(_) => return String::new(),
+        }
+    }
+    h.finalize().iter().map(|b| format!("{:02x}", b)).collect()
 }
 fn run_ok(cmd: &mut Command, what: &str) -> Result<(), String> {
     let o = cmd.output().map_err(|e| format!("{}: {}", what, e))?;
@@ -924,8 +941,8 @@ fn make_pack(cfg: &Cfg, pack: &Pack) -> Result<Value, String> {
 // ---------- Status mesin AI + chat lokal ----------
 fn ai_status() -> Value {
     let mut ollama: Vec<String> = vec![];
-    if let Ok(o) = Command::new("curl").args(["-s", "-m", "2", "http://127.0.0.1:11434/api/tags"]).output() {
-        if let Ok(j) = serde_json::from_slice::<Value>(&o.stdout) {
+    if let Ok(j) = http_get_json("http://127.0.0.1:11434/api/tags") {
+        {
             if let Some(models) = j.get("models").and_then(|m| m.as_array()) {
                 ollama = models.iter().map(|m| s(m, "name").to_string()).collect();
             }
@@ -989,6 +1006,267 @@ fn chat_generate(body: &Value) -> Value {
             format!("Mesin {} dipilih di UI; hasil ini dari generator lokal sampai CLI/API mesin itu terhubung — impor HTML/GSAP agent di Editor untuk hasil penuh.", engine)
         }
     })
+}
+
+
+// ---------- Install alat di dalam app (bukan buka situs) ----------
+fn http_agent() -> ureq::Agent {
+    let mut b = ureq::AgentBuilder::new()
+        .timeout_connect(std::time::Duration::from_secs(20))
+        .timeout_read(std::time::Duration::from_secs(180))
+        .user_agent("AsterVideo/0.2.1");
+    // Hormati proxy sistem (HTTPS_PROXY) bila ada — VM/PC kantor; HP biasanya langsung.
+    if let Ok(px) = std::env::var("HTTPS_PROXY").or_else(|_| std::env::var("https_proxy")) {
+        if let Ok(proxy) = ureq::Proxy::new(&px) { b = b.proxy(proxy); }
+    }
+    b.build()
+}
+fn http_get_json(url: &str) -> Result<Value, String> {
+    // Utama TLS bawaan (HP); fallback curl sistem (PC dengan proxy/CA kantor).
+    match http_agent().get(url).set("Accept", "application/vnd.github+json").call() {
+        Ok(resp) => {
+            let text = resp.into_string().map_err(|e| format!("baca {}: {}", url, e))?;
+            return serde_json::from_str(&text).map_err(|e| format!("JSON {}: {}", url, e));
+        }
+        Err(e1) => {
+            if let Ok(o) = Command::new("curl").args(["-fsSL", "-m", "60",
+                "-H", "Accept: application/vnd.github+json", url]).output() {
+                if o.status.success() {
+                    if let Ok(v) = serde_json::from_slice(&o.stdout) { return Ok(v); }
+                }
+            }
+            Err(format!("unduh {}: {}", url, e1))
+        }
+    }
+}
+fn download_file(url: &str, dest: &Path) -> Result<u64, String> {
+    if let Some(par) = dest.parent() { std::fs::create_dir_all(par).map_err(|e| e.to_string())?; }
+    let part = dest.with_extension("part");
+    let n = match http_agent().get(url).call() {
+        Ok(resp) => {
+            let mut reader = resp.into_reader();
+            let mut file = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+            let n = std::io::copy(&mut reader, &mut file)
+                .map_err(|e| format!("simpan unduhan: {}", e))?;
+            drop(file);
+            n
+        }
+        Err(e1) => {
+            // Fallback curl sistem (proxy/CA PC); di HP jalur utama di atas yang dipakai.
+            let ok = Command::new("curl").args(["-fsSL", "-o", &part.to_string_lossy(), url])
+                .status().map(|s| s.success()).unwrap_or(false);
+            if !ok { return Err(format!("unduh {}: {}", url, e1)); }
+            std::fs::metadata(&part).map(|m| m.len()).unwrap_or(0)
+        }
+    };
+    std::fs::rename(&part, dest).map_err(|e| e.to_string())?;
+    Ok(n)
+}
+fn extract_targz(archive: &Path, dest: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(dest).map_err(|e| e.to_string())?;
+    let file = std::fs::File::open(archive).map_err(|e| e.to_string())?;
+    let gz = flate2::read::GzDecoder::new(file);
+    let mut ar = tar::Archive::new(gz);
+    ar.unpack(dest).map_err(|e| format!("ekstrak {}: {}", archive.display(), e))
+}
+fn find_file(dir: &Path, name: &str) -> Option<PathBuf> {
+    if dir.is_file() { return if dir.file_name().map(|n| n == name).unwrap_or(false) { Some(dir.to_path_buf()) } else { None }; }
+    for e in std::fs::read_dir(dir).ok()?.flatten() {
+        if let Some(p) = find_file(&e.path(), name) { return Some(p); }
+    }
+    None
+}
+#[cfg(unix)]
+fn chmod755(p: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755));
+}
+#[cfg(not(unix))]
+fn chmod755(_p: &Path) {}
+fn verify_bin(bin: &Path, arg: &str) -> (bool, String) {
+    match Command::new(bin).arg(arg).output() {
+        Ok(o) => {
+            let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            (o.status.success(), text.lines().next().unwrap_or("").trim().chars().take(120).collect())
+        }
+        Err(e) => (false, format!("tidak bisa dijalankan di perangkat ini: {}", e)),
+    }
+}
+fn github_asset(repo: &str, asset: &str) -> Result<(String, String, String), String> {
+    // (tag, url unduh, sha256 resmi dari digest GitHub)
+    let v = http_get_json(&format!("https://api.github.com/repos/{}/releases/latest", repo))?;
+    let tag = v.get("tag_name").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    for a in v.get("assets").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
+        if a.get("name").and_then(|x| x.as_str()) == Some(asset) {
+            let url = a.get("browser_download_url").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let sha = a.get("digest").and_then(|x| x.as_str()).unwrap_or("")
+                .trim_start_matches("sha256:").to_string();
+            return Ok((tag, url, sha));
+        }
+    }
+    Err(format!("aset {} tidak ada di rilis terbaru {}", asset, repo))
+}
+fn install_github_tarball(cfg: &Cfg, id: &str, repo: &str, asset: &str, bin_name: &str) -> Result<Value, String> {
+    let (tag, url, sha) = github_asset(repo, asset)?;
+    let dir = cfg.root.join("tools").join(id);
+    let archive = dir.join(asset);
+    let bytes = download_file(&url, &archive)?;
+    let got = sha256_file(&archive);
+    if !sha.is_empty() && got != sha {
+        let _ = std::fs::remove_file(&archive);
+        return Err(format!("checksum {} tidak cocok (resmi {}, dapat {}) — unduhan dibuang", asset, &sha[..16.min(sha.len())], &got[..16.min(got.len())]));
+    }
+    let out = dir.join("isi");
+    let _ = std::fs::remove_dir_all(&out);
+    extract_targz(&archive, &out)?;
+    let src = find_file(&out, bin_name).ok_or(format!("binary {} tidak ditemukan di {}", bin_name, asset))?;
+    let bin_dir = cfg.root.join("tools/bin");
+    std::fs::create_dir_all(&bin_dir).map_err(|e| e.to_string())?;
+    let dest = bin_dir.join(bin_name);
+    std::fs::copy(&src, &dest).map_err(|e| e.to_string())?;
+    chmod755(&dest);
+    let (ok, ver) = verify_bin(&dest, "--version");
+    Ok(json!({"ok": true, "id": id, "versi": tag, "bytes": bytes, "sha256": got,
+        "path": dest.to_string_lossy(), "jalan": ok, "versiOutput": ver,
+        "catatan": if ok { "Terpasang dan jalan di perangkat ini." } else { "Binary terpasang, tetapi belum bisa dijalankan di perangkat ini (lihat versiOutput). Di HP Android binary Linux musl bisa ditolak sistem; pakai di PC/Termux bila begitu." }}))
+}
+fn arch_asset() -> Result<&'static str, String> {
+    match std::env::consts::ARCH {
+        "x86_64" => Ok("x64"),
+        "aarch64" => Ok("arm64"),
+        other => Err(format!("arsitektur {} tidak punya build resmi (hanya x64/arm64)", other)),
+    }
+}
+fn install_tool(cfg: &Cfg, id: &str) -> Result<Value, String> {
+    match id {
+        "opencode" => {
+            let asset = if is_android() {
+                format!("opencode-linux-{}-musl.tar.gz", arch_asset()?)
+            } else {
+                format!("opencode-linux-{}.tar.gz", arch_asset()?)
+            };
+            let mut v = install_github_tarball(cfg, id, "anomalyco/opencode", &asset, "opencode")?;
+            // Begitu OpenCode terpasang: skill + MCP otomatis.
+            v["integrasi"] = install_ai_integrations(cfg);
+            Ok(v)
+        }
+        "kilo" => {
+            // Paket npm resmi @kilocode/cli-linux-<arch>: tarball berisi binary kilo.
+            let pkg = format!("@kilocode/cli-linux-{}", arch_asset()?);
+            let meta = http_get_json(&format!("https://registry.npmjs.org/{}/latest",
+                pkg.replace('/', "%2f")))?;
+            let tarball = meta.pointer("/dist/tarball").and_then(|x| x.as_str())
+                .ok_or("tarball Kilo tidak ditemukan di npm")?.to_string();
+            let version = meta.get("version").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let dir = cfg.root.join("tools/kilo");
+            let archive = dir.join("kilo.tgz");
+            let bytes = download_file(&tarball, &archive)?;
+            let out = dir.join("isi");
+            let _ = std::fs::remove_dir_all(&out);
+            extract_targz(&archive, &out)?;
+            let src = find_file(&out, "kilo").ok_or("binary kilo tidak ditemukan di paket npm")?;
+            let bin_dir = cfg.root.join("tools/bin");
+            std::fs::create_dir_all(&bin_dir).map_err(|e| e.to_string())?;
+            let dest = bin_dir.join("kilo");
+            std::fs::copy(&src, &dest).map_err(|e| e.to_string())?;
+            chmod755(&dest);
+            let (ok, ver) = verify_bin(&dest, "--version");
+            let mut v = json!({"ok": true, "id": id, "versi": version, "bytes": bytes,
+                "sha256": sha256_file(&archive), "path": dest.to_string_lossy(),
+                "jalan": ok, "versiOutput": ver});
+            v["integrasi"] = install_ai_integrations(cfg);
+            Ok(v)
+        }
+        "capy" => {
+            if let Some(p) = which("capy").or_else(|| which("dock")) {
+                let (ok, ver) = verify_bin(&p, "dock");
+                return Ok(json!({"ok": true, "id": id, "sudahAda": true, "path": p.to_string_lossy(),
+                    "jalan": ok, "versiOutput": ver, "catatan": "Capy sudah terpasang; login/pairing tetap oleh pengguna (capy dock)."}));
+            }
+            if is_android() {
+                return Err("Capy Dock CLI resmi hanya Linux glibc/macOS/Windows — tidak ada build Android, jadi tidak bisa dipasang di HP ini. Pasang di PC lewat tombol ini di AsterVideo PC; di HP pakai OpenCode/Kilo/generator lokal.".into());
+            }
+            // Installer resmi Capy (memeriksa checksum sendiri, menolak root).
+            let script = cfg.root.join("tools/capy-install.sh");
+            download_file("https://downloads.capy.ai/stable/dock/install.sh", &script)?;
+            let o = Command::new("sh").arg(&script).env("HOME", home_dir()).output()
+                .map_err(|e| format!("installer Capy: {}", e))?;
+            let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+            if !o.status.success() {
+                return Err(format!("installer Capy gagal: {}", tail(&text, 400)));
+            }
+            let p = which("capy").ok_or("installer Capy selesai tetapi binary capy tidak ditemukan")?;
+            let mut v = json!({"ok": true, "id": id, "path": p.to_string_lossy(),
+                "catatan": "Terpasang. Jalankan `capy dock` di Terminal untuk login/pairing akunmu."});
+            v["integrasi"] = install_ai_integrations(cfg);
+            Ok(v)
+        }
+        "bloodmotion" => {
+            if is_android() {
+                return Err("Bloodmotion tidak ada build Android — di HP render memakai FFmpeg lokal yang sudah dibundel. Install Bloodmotion lewat tombol ini di AsterVideo PC (Linux/macOS).".into());
+            }
+            let (file, sha) = match (std::env::consts::OS, std::env::consts::ARCH) {
+                ("linux", "x86_64") => ("bloodmotion-0.5.0-linux-x86_64.tar.gz", "1089797b9d43df5fc242bb8ad3edf863209f16d5238208325377248e1626b206"),
+                ("linux", "aarch64") => ("bloodmotion-0.5.0-linux-arm64.tar.gz", "a422944e7c72cf60c61e78f0c7e318bc41b6d5dfcf22724cc1668d536788a8d0"),
+                ("macos", "aarch64") => ("bloodmotion-0.5.0-macos-arm64.tar.gz", "1d1abf40f1056cdce9d413f9d39bedf86c0adf9c387e4d93b3314d3caa5c393b"),
+                (os, arch) => return Err(format!("Bloodmotion 0.5.0 tidak ada build {}-{} di jalur ini", os, arch)),
+            };
+            let dir = cfg.root.join("tools");
+            let archive = dir.join(file);
+            let bytes = download_file(&format!(
+                "https://github.com/bikinmotion/bloodmotion/releases/download/v0.5.0/{}", file), &archive)?;
+            let got = sha256_file(&archive);
+            if got != sha { let _ = std::fs::remove_file(&archive); return Err("checksum Bloodmotion tidak cocok — unduhan dibuang".into()); }
+            let out = dir.join("bloodmotion");
+            let _ = std::fs::remove_dir_all(&out);
+            extract_targz(&archive, &out)?;
+            let bin = find_file(&out, "bloodmotion").ok_or("binary bloodmotion tidak ditemukan")?;
+            chmod755(&bin);
+            let (ok, ver) = verify_bin(&bin, "--version");
+            Ok(json!({"ok": true, "id": id, "versi": "0.5.0", "bytes": bytes, "sha256": got,
+                "path": bin.to_string_lossy(), "jalan": ok, "versiOutput": ver,
+                "catatan": "Terpasang di tools/bloodmotion. Mulai ulang backend agar render memakai Bloodmotion."}))
+        }
+        "ffmpeg" => {
+            match ffmpeg_bin() {
+                Some(p) => {
+                    let (ok, ver) = verify_bin(&p, "-version");
+                    Ok(json!({"ok": true, "id": id, "sudahAda": true, "path": p.to_string_lossy(),
+                        "jalan": ok, "versiOutput": ver,
+                        "catatan": if is_android() { "FFmpeg LGPL sudah dibundel di APK dan jalan di HP ini — tidak perlu install." } else { "FFmpeg sudah terpasang di sistem ini." }}))
+                }
+                None => Err("FFmpeg belum ada. Di APK seharusnya terbundel; di PC pasang lewat paket sistem (sudo apt install ffmpeg) lalu klik lagi untuk verifikasi — AsterVideo tidak membundel build GPL.".into()),
+            }
+        }
+        "astervideo-linux" => {
+            // Unduh installer Linux rilis resmi ke downloads/ (bukan buka situs).
+            let v = http_get_json("https://api.github.com/repos/Ruselmi/aster-video/releases/tags/v0.2.0-linux")?;
+            let mut done = vec![];
+            for a in v.get("assets").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
+                let name = a.get("name").and_then(|x| x.as_str()).unwrap_or("");
+                if name.ends_with(".deb") || name.ends_with(".tar.zst") {
+                    let url = a.get("browser_download_url").and_then(|x| x.as_str()).unwrap_or("");
+                    let dest = cfg.downloads.join(name);
+                    let bytes = download_file(url, &dest)?;
+                    done.push(json!({"file": name, "bytes": bytes, "url": format!("/downloads/{}", name),
+                        "sha256": sha256_file(&dest)}));
+                }
+            }
+            if done.is_empty() { return Err("aset installer Linux tidak ditemukan di rilis v0.2.0-linux".into()); }
+            Ok(json!({"ok": true, "id": id, "files": done,
+                "catatan": "Installer terunduh ke folder downloads AsterVideo. Di Linux: sudo apt install ./astervideo_*.deb"}))
+        }
+        "gemma" | "wicara" => {
+            // Model via Ollama lokal bila ada; tanpa Ollama jujur, bukan buka situs.
+            let model = if id == "gemma" { "gemma3:270m-it-qat" } else { "wicara" };
+            if id == "gemma" {
+                return Err("Gemma 3 270M gated: ketentuan Google harus diterima akunmu sendiri, bobot tidak boleh diunduhkan diam-diam. Setelah diterima, pasang Ollama lalu: ollama pull gemma3:270m-it-qat".into());
+            }
+            let _ = model;
+            Err("Wicara GGUF diunduh dari Hugging Face resmi lalu dijalankan Ollama/llama.cpp; belum ada jalur unduh otomatis yang terverifikasi checksum di sini, jadi tidak pura-pura install.".into())
+        }
+        other => Err(format!("alat {} tidak dikenal", other)),
+    }
 }
 
 // ---------- HTTP ----------
@@ -1192,7 +1470,7 @@ fn handle(cfg: Cfg, jobs: Jobs, mut stream: TcpStream) {
                 "ffmpeg": ffmpeg_bin().is_some(), "android": is_android(), "terminal": true, "upgrader": true, "thinkMode": true,
                 "renderEngine": if cfg.bin.is_some() { "bloodmotion" } else if ffmpeg_bin().is_some() { "ffmpeg-lokal" } else { "tidak ada" },
                 "opencode": which("opencode").is_some(),
-                "capy": which("capy").is_some() || which("dock").is_some(),
+                "capy": which("capy").is_some() || which("dock").is_some(), "kilo": which("kilo").is_some(),
                 "voice": voice_status(&cfg),
                 "resolutions": {"9:16": {"720p": [720,1280], "1080p": [1080,1920], "2k": [1440,2560], "4k": [2160,3840]},
                                 "16:9": {"720p": [1280,720], "1080p": [1920,1080], "2k": [2560,1440], "4k": [3840,2160]},
@@ -1234,6 +1512,12 @@ fn handle(cfg: Cfg, jobs: Jobs, mut stream: TcpStream) {
             Ok(v) => send_json(&mut stream, 200, &v),
             Err(e) => send_err(&mut stream, 400, &e),
         },
+        ("POST", "/api/tools/install") => {
+            match install_tool(&cfg, s(&body, "id")) {
+                Ok(v) => send_json(&mut stream, 200, &v),
+                Err(e) => send_err(&mut stream, 400, &e),
+            }
+        }
         ("POST", "/api/ai/install-integrations") =>
             send_json(&mut stream, 200, &install_ai_integrations(&cfg)),
         (_, "/api/queue") => {

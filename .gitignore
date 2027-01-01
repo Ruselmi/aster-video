@@ -32,3 +32,9 @@ dist-linux/
 backend-rust/target/
 downloads/
 backups/
+
+# Alat terinstall di dalam app (unduh resmi saat klik Install)
+tools/bin/
+tools/opencode/
+tools/kilo/
+tools/capy-install.sh

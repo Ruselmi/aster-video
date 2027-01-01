@@ -289,9 +289,10 @@ async function loadDownloads(){
       <small>${esc(p.note)}</small><small>Lisensi: ${esc(p.license)}${p.rawBytes?` · sumber ${mb(p.rawBytes)}`:''}${p.zipBytes?` · .zip ${mb(p.zipBytes)}`:''}</small>
       <div class="row">${p.zipUrl?`<a class="btn primary" href="${apiUrl(p.zipUrl)}" download style="text-decoration:none">Unduh .zip</a>`:''}
       ${p.sumberAda&&!p.zipUrl?`<button class="btn primary" data-pack="${p.id}">Buat .zip zstd ekstrem</button>`:''}
-      ${p.url?`<a class="btn" href="${p.url}" target="_blank" rel="noopener" style="text-decoration:none">Sumber resmi</a>`:''}
+      ${p.url?`<button class="btn primary" data-install="${p.id}">Install di app ini</button><a class="muted small" href="${p.url}" target="_blank" rel="noopener">sumber resmi ↗</a>`:''}
       ${!p.sumberAda&&!p.url?'<small class="muted">Model belum ada di mesin ini</small>':''}</div>
       <small class="muted" id="pack-${p.id}"></small></div>`).join('');
+    bindInstallButtons(el);
     el.querySelectorAll('[data-pack]').forEach(b=>b.onclick=async()=>{
       b.disabled=true;b.textContent='Mengompres zstd -19…';
       try{const r=await fetch(api('/api/downloads/pack'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:b.dataset.pack})});
@@ -340,7 +341,10 @@ async function loadAi(){
     el.innerHTML=j.engines.map(e=>`<div class="card ${aiEngine===e.id?'sel':''}"><strong>${esc(e.name)}</strong>
       <small>${esc(e.note)}</small><small>Status: ${esc(e.status)} · Lisensi: ${esc(e.license)}</small>
       <div class="row"><button class="btn ${aiEngine===e.id?'primary':''}" data-ai="${e.id}">${aiEngine===e.id?'Terpilih':'Pilih mesin ini'}</button>
-      ${e.url?`<a class="btn" href="${e.url}" target="_blank" rel="noopener" style="text-decoration:none">Unduh resmi</a>`:''}</div></div>`).join('');
+      ${['opencode','capy','kilo','gemma','wicara'].includes(e.id)?`<button class="btn primary" data-install="${e.id}">Install di app ini</button>`:''}
+      ${e.url?`<a class="muted small" href="${e.url}" target="_blank" rel="noopener">situs resmi ↗</a>`:''}</div>
+      <small class="muted" data-install-result="${e.id}"></small></div>`).join('');
+    bindInstallButtons(el);
     el.querySelectorAll('[data-ai]').forEach(b=>b.onclick=()=>{aiEngine=b.dataset.ai;localStorage.setItem('astervideo-ai',aiEngine);loadAi();toast('Mesin AI: '+aiEngine)});
   }catch{el.innerHTML='<p class="muted small">Backend belum jalan — status mesin butuh backend lokal.</p>'}
 }
@@ -444,12 +448,37 @@ renderHistory();
 function paintToolStatus(){
   if(!healthCache)return;
   const map={opencode:healthCache.opencode,capy:healthCache.capy,
-    bloodmotion:healthCache.bloodmotion,ffmpeg:healthCache.ffmpeg};
+    bloodmotion:healthCache.bloodmotion,ffmpeg:healthCache.ffmpeg,kilo:healthCache.kilo};
   $$('[data-tool-status]').forEach(el=>{
     const ok=map[el.dataset.toolStatus];
-    el.textContent=ok?'✓ terpasang di mesin ini':'belum terpasang — unduh resmi';
+    if(el.dataset.toolStatus==='astervideo-linux')return; el.textContent=ok?'✓ terpasang di mesin ini':'belum terpasang — klik Install';
   });
 }
+
+/* Install alat DI DALAM app lewat backend — bukan membuka situs */
+async function installTool(id,btn){
+  const label=btn.textContent;btn.disabled=true;btn.textContent='Menginstall… (unduh resmi + checksum)';
+  const slot=document.querySelector(`[data-install-result="${id}"]`)||document.querySelector(`[data-tool-status="${id}"]`);
+  try{
+    const r=await fetch(api('/api/tools/install'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id})});
+    const j=await r.json();if(!r.ok)throw new Error(j.error||('HTTP '+r.status));
+    const msg=(j.sudahAda?'✓ Sudah terpasang':'✓ Terpasang')+(j.versi?' '+j.versi:'')+(j.versiOutput?' · '+j.versiOutput:'')+(j.catatan?' — '+j.catatan:'');
+    if(slot)slot.textContent=msg;
+    toast(msg);btn.textContent='✓ Terpasang — install ulang / update';
+    loadToolStatus();
+  }catch(e){
+    if(slot)slot.textContent='Gagal install: '+e.message;
+    toast('Gagal install '+id+': '+e.message);btn.textContent=label;
+  }
+  btn.disabled=false;
+}
+function bindInstallButtons(scope){
+  (scope||document).querySelectorAll('[data-install]').forEach(b=>{
+    if(b.dataset.bound)return;b.dataset.bound='1';
+    b.onclick=()=>installTool(b.dataset.install,b);
+  });
+}
+bindInstallButtons(document);
 async function loadToolStatus(){
   try{healthCache=await (await fetch(api('/api/health'))).json();paintToolStatus()}
   catch{$$('[data-tool-status]').forEach(el=>el.textContent='backend belum jalan — status tidak diketahui')}

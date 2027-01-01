@@ -104,23 +104,27 @@
       <div class="card dl-first"><strong>1 · OpenCode CLI</strong>
         <small>Agent coding MIT — unduh pertama, provider bebas/Ollama lokal.</small>
         <code>curl -fsSL https://opencode.ai/install | bash</code>
-        <div class="row"><a class="btn primary" href="https://opencode.ai" target="_blank" rel="noopener" style="text-decoration:none">Unduh OpenCode resmi</a>
+        <div class="row"><button class="btn primary" data-install="opencode">Install OpenCode di app ini</button><a class="muted small" href="https://opencode.ai" target="_blank" rel="noopener">situs resmi ↗</a>
         <span class="muted small" data-tool-status="opencode">memeriksa…</span></div></div>
       <div class="card"><strong>2 · Capy (Particle-1)</strong>
         <small>Proprietari, tidak dibundel — unduh Desktop GUI / Dock CLI resmi, login sendiri.</small>
-        <div class="row"><a class="btn" href="https://capy.ai" target="_blank" rel="noopener" style="text-decoration:none">Unduh Capy resmi</a>
+        <div class="row"><button class="btn primary" data-install="capy">Install Capy Dock CLI</button><a class="muted small" href="https://capy.ai" target="_blank" rel="noopener">situs resmi ↗</a>
         <span class="muted small" data-tool-status="capy">memeriksa…</span></div></div>
+      <div class="card"><strong>2b · Kilo Code CLI</strong>
+        <small>MIT — paket npm resmi @kilocode/cli, Auto Free.</small>
+        <div class="row"><button class="btn primary" data-install="kilo">Install Kilo di app ini</button><a class="muted small" href="https://kilo.ai" target="_blank" rel="noopener">situs resmi ↗</a>
+        <span class="muted small" data-tool-status="kilo">memeriksa…</span></div></div>
       <div class="card"><strong>3 · Bloodmotion (mesin render)</strong>
         <small>Apache-2.0, CLI resmi untuk Linux/Windows/macOS — tidak ada build Android, jadi di HP render memakai FFmpeg lokal. Di PC: <code>./unduh-bloodmotion.sh</code>.</small>
-        <div class="row"><a class="btn" href="https://github.com/bikinmotion/bloodmotion/releases" target="_blank" rel="noopener" style="text-decoration:none">Rilis resmi</a>
+        <div class="row"><button class="btn primary" data-install="bloodmotion">Install Bloodmotion</button><a class="muted small" href="https://github.com/bikinmotion/bloodmotion/releases" target="_blank" rel="noopener">rilis resmi ↗</a>
         <span class="muted small" data-tool-status="bloodmotion">memeriksa…</span></div></div>
       <div class="card"><strong>4 · FFmpeg (alat video)</strong>
         <small>LGPL — di APK sudah dibundel dan jalan langsung di HP. Di PC dipasang terpisah: <code>sudo apt install ffmpeg</code>.</small>
-        <div class="row"><a class="btn" href="https://ffmpeg.org/download.html" target="_blank" rel="noopener" style="text-decoration:none">Unduh FFmpeg resmi</a>
+        <div class="row"><button class="btn primary" data-install="ffmpeg">Install / cek FFmpeg</button><a class="muted small" href="https://ffmpeg.org/download.html" target="_blank" rel="noopener">situs resmi ↗</a>
         <span class="muted small" data-tool-status="ffmpeg">memeriksa…</span></div></div>
       <div class="card"><strong>5 · AsterVideo Linux kecil</strong>
         <small>Installer .deb + portable tar.zst ramping di rilis GitHub; komponen besar diunduh saat pertama jalan.</small>
-        <div class="row"><a class="btn" href="https://github.com/Ruselmi/aster-video/releases" target="_blank" rel="noopener" style="text-decoration:none">Rilis AsterVideo</a></div></div>
+        <div class="row"><button class="btn primary" data-install="astervideo-linux">Unduh installer Linux ke app</button><a class="muted small" href="https://github.com/Ruselmi/aster-video/releases" target="_blank" rel="noopener">rilis ↗</a><span class="muted small" data-tool-status="astervideo-linux"></span></div></div>
     </div>
     <h2>Model free-license (.zip + zstd ekstrem)</h2>
     <p class="muted small">Paket dibuat backend lokal dari model yang sudah ada: tar → zstd -19 --long → .zip. Bobot gated/proprietari tidak dibundel, hanya tautan resmi.</p>
