@@ -7,7 +7,7 @@ PORT="${PORT:-8799}"
 TTS_DIR="${ASTER_TTS_DIR:-../aster-tts}"
 
 echo "== AsterVideo auto-start =="
-for tool in node ffmpeg; do
+for tool in ffmpeg; do
   if command -v "$tool" >/dev/null 2>&1; then echo "✓ $tool: $(command -v "$tool")"
   else echo "✗ $tool belum terpasang — lihat tab Download di app"; fi
 done
@@ -38,7 +38,17 @@ else
 fi
 
 echo "→ Backend AsterVideo di http://127.0.0.1:$PORT/"
-PORT="$PORT" ASTER_TTS_DIR="$TTS_DIR" node server/server.mjs &
+if [ -x backend-rust/target/release/astervideo-backend ]; then
+  echo "✓ Backend Rust (tanpa Node)"
+  PORT="$PORT" ASTER_TTS_DIR="$TTS_DIR" ./backend-rust/target/release/astervideo-backend &
+elif command -v cargo >/dev/null 2>&1 || [ -x "$HOME/.cargo/bin/cargo" ]; then
+  echo "○ Membangun backend Rust sekali…"
+  (cd backend-rust && PATH="$HOME/.cargo/bin:$PATH" cargo build --release) \
+    && PORT="$PORT" ASTER_TTS_DIR="$TTS_DIR" ./backend-rust/target/release/astervideo-backend &
+else
+  echo "○ Cargo tidak ada — fallback backend Node"
+  PORT="$PORT" ASTER_TTS_DIR="$TTS_DIR" node server/server.mjs &
+fi
 BACKEND=$!
 trap 'kill $BACKEND 2>/dev/null; exit 0' INT TERM
 for i in $(seq 1 30); do

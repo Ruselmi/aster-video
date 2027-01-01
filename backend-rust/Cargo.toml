@@ -1,0 +1,15 @@
+[package]
+name = "astervideo-backend"
+version = "0.2.0"
+edition = "2021"
+license = "LGPL-3.0-or-later"
+description = "Backend Rust AsterVideo: PWA + Bloodmotion + FFmpeg + Voice Gen/MCP AsterTTS"
+
+[dependencies]
+serde_json = "1.0"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

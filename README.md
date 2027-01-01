@@ -107,3 +107,24 @@ terpisah. Rincian: `LICENSES.md`.
 ## APK Android
 
 APK arm64-v8a, armeabi-v7a (32-bit), dan universal ada di rilis `v0.1.0-apk` (debug/test-signed, LGPL-3.0). UI/editor/CC jalan lokal di WebView; render ekspor Bloodmotion butuh server lokal/PC.
+
+## PWA + Material 3 Expressive + Backend Rust
+
+- **PWA penuh**: manifest lengkap (ikon maskable 192/512, screenshot,
+  shortcut Chat/Editor/Download/Voice, `display: standalone`), service
+  worker network-first dengan shell offline, prompt pasang di tab Download
+  (dan ikon pasang di Chat bila browser menawarkannya).
+- **Material 3 Expressive**: warna dinamis 4 seed (Ungu/Koral/Laut/Senja,
+  tersimpan), bentuk membulat besar, tipografi ekspresif, FAB "Buat video",
+  chip, navigation bar, card tonal, animasi pegas yang hormat
+  `prefers-reduced-motion` — di Chat/Editor/Download/FFmpeg/Voice.
+- **Backend Rust** (`backend-rust/`, std + serde_json saja): seluruh API
+  yang sama tanpa Node wajib — health, chat, captions/CC+SRT, render
+  Bloodmotion, 12 alat FFmpeg, Voice Gen (python helper AsterTTS sebagai
+  proses), download pack .zip+zstd, status AI, file statis PWA.
+  `./start-all.sh` memakai binary Rust bila ada, membangunnya bila ada
+  cargo, dan hanya jatuh ke backend Node (`server/server.mjs`) bila
+  keduanya tidak ada. Binary Linux x86_64 di rilis `v0.2.0-rust`.
+  Jujur: Voice Gen tetap memanggil python AsterTTS (model ONNX), dan
+  MCP AsterTTS adalah server stdio python untuk agent — keduanya proses
+  terpisah, bukan di dalam binary Rust.

@@ -29,3 +29,5 @@ android/app/src/main/assets/public/
 *.jks
 local.properties
 dist-linux/
+backend-rust/target/
+downloads/

@@ -3,7 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#101014">
+<meta name="theme-color" content="#17121f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="AsterVideo">
 <meta name="description" content="AsterVideo — chat AI + editor video ala CapCut, CC, transisi, Voice Gen, render Bloodmotion tanpa Chrome.">
 <title>AsterVideo — Chat & Editor Video</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -22,6 +26,13 @@
     <button class="side-link" data-go="editor">Editor Mode</button>
     <button class="side-link" data-go="ffmpeg">Alat FFmpeg</button>
     <button class="side-link" data-go="voice">Voice Gen</button>
+    <h3>Warna dinamis</h3>
+    <div class="seed-row" id="seed-row" role="group" aria-label="Pilih warna dinamis Material 3">
+      <button class="seed" data-seed="ungu" aria-label="Ungu"><span style="background:linear-gradient(135deg,#ff4d6d,#7c5cff)"></span>Ungu</button>
+      <button class="seed" data-seed="koral" aria-label="Koral"><span style="background:linear-gradient(135deg,#ff7847,#ff2e63)"></span>Koral</button>
+      <button class="seed" data-seed="laut" aria-label="Laut"><span style="background:linear-gradient(135deg,#22d3ee,#2563eb)"></span>Laut</button>
+      <button class="seed" data-seed="senja" aria-label="Senja"><span style="background:linear-gradient(135deg,#f59e0b,#ef4444)"></span>Senja</button>
+    </div>
     <h3>Riwayat</h3>
     <div id="chat-history"></div>
   </aside>
@@ -72,6 +83,11 @@
     <header class="topbar"><div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>
       <div><strong>Download Model</strong><small>Free-license · .zip + zstd ekstrem</small></div></div></header>
     <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button class="on" data-go="download">Download</button><button data-go="voice">Voice</button><button data-go="ai">AI</button><button data-go="ffmpeg">FFmpeg</button></div>
+    <div class="card install-card" id="install-card">
+      <strong>Pasang AsterVideo (PWA)</strong>
+      <small id="install-status">Pasang sebagai aplikasi standalone — ikon di layar utama, buka layar penuh, shell tetap jalan offline.</small>
+      <div class="row"><button class="btn primary" id="btn-install-2">Pasang aplikasi</button></div>
+    </div>
     <div class="cards" id="tool-downloads">
       <div class="card dl-first"><strong>1 · OpenCode CLI</strong>
         <small>Agent coding MIT — unduh pertama, provider bebas/Ollama lokal.</small>
@@ -191,6 +207,10 @@
     </div>
   </section>
 </div>
+<button class="fab" id="fab-create" aria-label="Buat video baru" title="Buat video baru">
+  <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" fill="none"/></svg>
+  <span>Buat video</span>
+</button>
 <div class="toast" id="toast" hidden></div>
 <script src="app.js"></script>
 </body>

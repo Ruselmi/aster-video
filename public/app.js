@@ -25,7 +25,7 @@ function save(){const n=$('#proj-name');if(n)proj.name=n.value;localStorage.setI
 function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;setTimeout(()=>t.hidden=true,2800)}
 function fmt(s){return '0:'+String(Math.floor(s)).padStart(2,'0')}
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
-function show(view){$$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));location.hash=view;
+function show(view){$$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));document.body.dataset.view=view;location.hash=view;
   if(view==='editor')requestAnimationFrame(()=>setTime(curT));
   if(view==='download'){loadDownloads();loadToolStatus()}if(view==='ai')loadAi();if(view==='voice')loadVoiceStatus();if(view==='ffmpeg')loadFfmpegStatus();closeSidebar()}
 $$('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go));
@@ -292,17 +292,56 @@ async function loadAi(){
     el.querySelectorAll('[data-ai]').forEach(b=>b.onclick=()=>{aiEngine=b.dataset.ai;localStorage.setItem('astervideo-ai',aiEngine);loadAi();toast('Mesin AI: '+aiEngine)});
   }catch{el.innerHTML='<p class="muted small">Backend belum jalan — status mesin butuh backend lokal.</p>'}
 }
-/* PWA */
-window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;$('#btn-install').hidden=false});
-$('#btn-install').onclick=async()=>{if(installEvt){installEvt.prompt();await installEvt.userChoice;$('#btn-install').hidden=true}};
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+/* PWA penuh: install prompt, standalone, service worker network-first */
+const isStandalone=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+function paintInstall(){
+  const card=$('#install-card'),btn=$('#btn-install-2'),st=$('#install-status');
+  if(isStandalone()){if(st)st.textContent='AsterVideo sudah terpasang dan berjalan standalone.';if(btn)btn.hidden=true;$('#btn-install').hidden=true;return}
+  if(installEvt){$('#btn-install').hidden=false;if(btn){btn.hidden=false;btn.textContent='Pasang aplikasi'}}
+  else if(btn){btn.textContent='Cara pasang';if(st)st.textContent='Di Chrome Android: menu ⋮ → "Pasang aplikasi" / "Tambahkan ke layar utama". Di iPhone Safari: Bagikan → "Tambah ke Layar Utama".'}
+}
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;paintInstall()});
+window.addEventListener('appinstalled',()=>{installEvt=null;paintInstall();toast('AsterVideo terpasang')});
+async function doInstall(){
+  if(!installEvt){show('download');toast('Ikuti petunjuk pasang di kartu PWA');return}
+  installEvt.prompt();const c=await installEvt.userChoice;
+  if(c.outcome==='accepted')installEvt=null;
+  paintInstall();
+}
+$('#btn-install').onclick=doInstall;
+const btnInstall2=$('#btn-install-2');if(btnInstall2)btnInstall2.onclick=doInstall;
+paintInstall();
+if('serviceWorker' in navigator){
+  navigator.serviceWorker.register('sw.js').then(reg=>{
+    reg.addEventListener('updatefound',()=>{
+      const nw=reg.installing;if(!nw)return;
+      nw.addEventListener('statechange',()=>{
+        if(nw.state==='installed'&&navigator.serviceWorker.controller)toast('Versi baru siap — muat ulang untuk memakai');
+      });
+    });
+  }).catch(()=>{});
+}
+/* Material 3 Expressive: warna dinamis + FAB */
+function paintSeed(seed){
+  document.documentElement.dataset.seed=seed;
+  $$('#seed-row .seed').forEach(b=>b.classList.toggle('on',b.dataset.seed===seed));
+  const colors={ungu:'#17121f',koral:'#1f1210',laut:'#0f141c',senja:'#1c140d'};
+  const meta=document.querySelector('meta[name="theme-color"]');
+  if(meta)meta.content=colors[seed]||colors.ungu;
+}
+paintSeed(localStorage.getItem('astervideo-seed')||'ungu');
+$$('#seed-row .seed').forEach(b=>b.onclick=()=>{
+  localStorage.setItem('astervideo-seed',b.dataset.seed);paintSeed(b.dataset.seed);
+  toast('Warna dinamis: '+b.textContent.trim());
+});
+$('#fab-create').onclick=()=>{show('chat');const p=$('#chat-prompt');if(p)p.focus()};
 let healthCache=null;
 fetch('/api/health').then(r=>r.json()).then(h=>{healthCache=h;
   $('#engine-note').textContent='AsterVideo AI · '+(h.bloodmotion?`Bloodmotion ${h.version}`:'backend tanpa Bloodmotion');
   paintToolStatus();
 }).catch(()=>{$('#engine-note').textContent='AsterVideo AI · offline'});
 renderChatOpts();renderVoiceOpts();apply();renderProjects();
-const start=(location.hash||'#chat').slice(1);
+const start=new URLSearchParams(location.search).get('view')||(location.hash||'#chat').slice(1);
 if(['chat','editor','download','voice','ai','ffmpeg'].includes(start))show(start);
 
 /* ===== Chat ala ChatGPT: sidebar, riwayat, saran, streaming ===== */

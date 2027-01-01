@@ -1,0 +1,40 @@
+name: Backend Rust
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['backend-rust/**', '.github/workflows/backend-rust.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build backend Rust release
+        working-directory: backend-rust
+        run: |
+          cargo build --release
+          ls -lh target/release/astervideo-backend
+          cp target/release/astervideo-backend ../astervideo-backend-linux-x86_64
+          cd .. && sha256sum astervideo-backend-linux-x86_64 | tee SHA256SUMS-rust.txt
+      - name: Smoke health tanpa Node
+        run: |
+          PORT=8799 ./astervideo-backend-linux-x86_64 & echo $! > /tmp/pid
+          sleep 2
+          curl -fsS http://127.0.0.1:8799/api/health
+          curl -fsS http://127.0.0.1:8799/manifest.webmanifest > /dev/null
+          kill $(cat /tmp/pid)
+      - uses: actions/upload-artifact@v4
+        with: { name: astervideo-backend-rust, path: |
+          astervideo-backend-linux-x86_64
+          SHA256SUMS-rust.txt }
+      - name: Rilis backend Rust
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          if gh release view v0.2.0-rust >/dev/null 2>&1; then
+            gh release upload v0.2.0-rust astervideo-backend-linux-x86_64 SHA256SUMS-rust.txt --clobber
+          else
+            gh release create v0.2.0-rust astervideo-backend-linux-x86_64 SHA256SUMS-rust.txt --title "AsterVideo backend Rust v0.2.0 (Linux x86_64)" --notes "Backend Rust LGPL-3.0 tanpa Node wajib: PWA Material 3 Expressive + Bloodmotion + FFmpeg + Voice Gen/MCP AsterTTS. Jalankan dari folder repo: PORT=8799 ./astervideo-backend-linux-x86_64 lalu buka http://127.0.0.1:8799/"
+          fi
