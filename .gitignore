@@ -17,3 +17,14 @@ node_modules/
 .DS_Store
 downloads/
 __pycache__/
+
+# Android
+android/app/build/
+android/build/
+android/.gradle/
+android/app/src/main/assets/public/
+*.apk
+*.aab
+*.keystore
+*.jks
+local.properties

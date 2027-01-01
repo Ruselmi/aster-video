@@ -94,3 +94,7 @@ offline; ekspor tetap butuh backend.
 Kode AsterVideo: **LGPL-3.0-or-later** (`LICENSE`). Bloodmotion
 Apache-2.0 dan FFmpeg LGPL tidak dibundel — unduh/pasang resmi
 terpisah. Rincian: `LICENSES.md`.
+
+## APK Android
+
+APK arm64-v8a, armeabi-v7a (32-bit), dan universal ada di rilis `v0.1.0-apk` (debug/test-signed, LGPL-3.0). UI/editor/CC jalan lokal di WebView; render ekspor Bloodmotion butuh server lokal/PC.
