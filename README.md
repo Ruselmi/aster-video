@@ -43,6 +43,16 @@ PC hanya opsi untuk render Bloodmotion.
   target sentuh ≥44px, fokus keyboard terlihat, chip `aria-pressed`,
   animasi pegas hormat `prefers-reduced-motion`.
 
+- **Package Upgrader 1 klik**: cek versi semua library/app/model/
+  skill/MCP, backup config, pasang skill CodeMotion+AsterTTS + MCP
+  AsterTTS otomatis ke OpenCode (Capy/Kilo sebisa config resminya),
+  checksum, rollback. Binary/app/model besar diunduh rilis resmi.
+- **Think Mode + tanya dulu + draf metadata**: AI menampilkan langkah
+  rencana, wajib bertanya tema/judul/isi/suara/model TTS+suara/musik/
+  rasio/durasi/gaya/CC/transisi yang belum dijelaskan, draf lengkap
+  bisa diedit, baru tombol Generate. Antrean render + riwayat versi
+  proyek (pulihkan) di tab Upgrade.
+- **Terminal**: shell asli perangkat di app (`POST /api/terminal`).
 - **Chat Mode ala ChatGPT**: sidebar riwayat, saran prompt, composer membulat,
   streaming, banner **Download** menonjol di awal (OpenCode pertama), prompt →
   hasil generate dengan tombol **Export** / **Edit**,

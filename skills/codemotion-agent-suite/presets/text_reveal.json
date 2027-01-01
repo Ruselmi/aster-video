@@ -1,0 +1,10 @@
+{
+  "type": "text_reveal",
+  "desc": "Reveal per kata, blur->tajam, naik 24px, stagger",
+  "params": {
+    "staggerMs": 60,
+    "easing": "easeOutExpo",
+    "blurPx": 12
+  },
+  "code": "gsap.from('.word',{y:24,opacity:0,filter:'blur(12px)',stagger:0.06,ease:'expo.out'})"
+}

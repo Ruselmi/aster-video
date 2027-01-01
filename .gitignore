@@ -31,3 +31,4 @@ local.properties
 dist-linux/
 backend-rust/target/
 downloads/
+backups/

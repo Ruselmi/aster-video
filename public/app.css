@@ -442,3 +442,8 @@ input[type=range]{min-height:44px}
 
 #term-out{background:#0b0b10;color:#d7ffd7;border-radius:18px;padding:14px;min-height:46dvh;max-height:58dvh;overflow:auto;white-space:pre-wrap;word-break:break-word;font:13px/1.55 ui-monospace,Menlo,Consolas,monospace}
 #term-cmd{font-family:ui-monospace,Menlo,Consolas,monospace}
+
+.think-box{background:var(--surface2,#241a38);border-radius:16px;padding:12px;margin-bottom:10px;font-size:13px;line-height:1.6}
+#btn-think.on{background:var(--primary,#7c5cff);color:#fff}
+#view-terminal,#view-upgrade{padding:16px 16px 32px;gap:12px;overflow:auto;overflow-x:hidden}
+#view-terminal .row,#view-upgrade .row{flex-wrap:wrap}

@@ -637,6 +637,227 @@ fn ffmpeg_job(cfg: Cfg, jobs: Jobs, id: String, body: Value) -> Result<(), Strin
     Ok(())
 }
 
+
+// ---------- Package Upgrader + auto-install skill/MCP ke app AI ----------
+fn home_dir() -> PathBuf { PathBuf::from(std::env::var("HOME").unwrap_or_default()) }
+fn copy_tree(src: &Path, dst: &Path) -> Result<usize, String> {
+    if !src.exists() { return Err(format!("sumber tidak ada: {}", src.display())); }
+    if src.is_file() {
+        if let Some(par) = dst.parent() { std::fs::create_dir_all(par).map_err(|e| e.to_string())?; }
+        std::fs::copy(src, dst).map_err(|e| e.to_string())?;
+        return Ok(1);
+    }
+    std::fs::create_dir_all(dst).map_err(|e| e.to_string())?;
+    let mut n = 0;
+    for e in std::fs::read_dir(src).map_err(|e| e.to_string())? {
+        let e = e.map_err(|e| e.to_string())?;
+        n += copy_tree(&e.path(), &dst.join(e.file_name()))?;
+    }
+    Ok(n)
+}
+fn tree_sha(d: &Path) -> String {
+    // Checksum gabungan nama+isi (sha256sum eksternal bila ada, fallback ukuran).
+    let mut files = vec![];
+    fn walk(d: &Path, out: &mut Vec<PathBuf>) {
+        if d.is_file() { out.push(d.to_path_buf()); return; }
+        if let Ok(rd) = std::fs::read_dir(d) { for e in rd.flatten() { walk(&e.path(), out); } }
+    }
+    walk(d, &mut files); files.sort();
+    let mut acc = String::new();
+    for f in &files { acc.push_str(&format!("{} {}\n", sha256_file(f), f.display())); }
+    if acc.is_empty() { return "kosong".into(); }
+    // Hash sederhana FNV-1a atas daftar checksum untuk ringkasan verifikasi.
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in acc.bytes() { h ^= b as u64; h = h.wrapping_mul(0x100000001b3); }
+    format!("fnv1a:{:016x}:{}file", h, files.len())
+}
+fn skills_src(cfg: &Cfg) -> PathBuf {
+    let bundled = cfg.root.join("skills");
+    if bundled.exists() { bundled }
+    else { cfg.root.parent().map(|p| p.join("custom-skills")).unwrap_or(bundled) }
+}
+fn install_ai_integrations(cfg: &Cfg) -> Value {
+    // Skill CodeMotion+AsterTTS + MCP AsterTTS otomatis ke config OpenCode;
+    // Capy/Kilo: tulis config MCP di folder config resminya bila ada/dibuat.
+    let home = home_dir();
+    let skills = skills_src(cfg);
+    let mcp_server = cfg.root.join("mcp/aster-tts/server.py");
+    let mut results = vec![];
+    let targets = [
+        ("opencode", home.join(".config/opencode")),
+        ("kilo", home.join(".config/kilo")),
+        ("capy", home.join(".config/capy")),
+    ];
+    for (name, base) in targets {
+        let detected = which(name).is_some() || base.exists()
+            || (name == "capy" && which("dock").is_some());
+        let mut entry = json!({"app": name, "terdeteksi": detected, "configDir": base.to_string_lossy()});
+        if detected {
+            let mut files = 0usize;
+            for sk in ["codemotion-agent-suite", "aster-tts"] {
+                match copy_tree(&skills.join(sk), &base.join("skills").join(sk)) {
+                    Ok(n) => files += n,
+                    Err(e) => { entry["error"] = json!(e); }
+                }
+            }
+            // MCP config: gabung ke opencode.json / mcp.json tanpa menghapus isi lain.
+            let cfg_file = if name == "opencode" { base.join("opencode.json") } else { base.join("mcp.json") };
+            let mut doc: Value = std::fs::read_to_string(&cfg_file).ok()
+                .and_then(|x| serde_json::from_str(&x).ok()).unwrap_or(json!({}));
+            if !doc.is_object() { doc = json!({}); }
+            let mcp = doc.as_object_mut().unwrap()
+                .entry("mcp").or_insert(json!({}));
+            if let Some(m) = mcp.as_object_mut() {
+                m.insert("aster-tts".into(), json!({
+                    "type": "local", "enabled": true,
+                    "command": ["python3", mcp_server.to_string_lossy()],
+                    "environment": {"ASTER_TTS_DIR": cfg.tts.to_string_lossy()}
+                }));
+            }
+            let _ = std::fs::create_dir_all(&base);
+            let wrote = std::fs::write(&cfg_file, serde_json::to_string_pretty(&doc).unwrap_or_default()).is_ok();
+            entry["skillFiles"] = json!(files);
+            entry["mcpConfig"] = json!(cfg_file.to_string_lossy());
+            entry["mcpTertulis"] = json!(wrote);
+            entry["checksumSkill"] = json!(tree_sha(&base.join("skills")));
+        } else {
+            entry["catatan"] = json!("belum terinstall; begitu terinstall, jalankan Package Upgrader / auto-install akan memasang skill+MCP");
+        }
+        results.push(entry);
+    }
+    json!({"apps": results, "skillsSumber": skills.to_string_lossy(),
+           "mcpServer": mcp_server.to_string_lossy(), "mcpAda": mcp_server.exists()})
+}
+fn latest_github(repo: &str) -> Option<String> {
+    let o = Command::new("curl").args(["-s", "-m", "4", "-H", "Accept: application/vnd.github+json",
+        &format!("https://api.github.com/repos/{}/releases/latest", repo)]).output().ok()?;
+    let v: Value = serde_json::from_slice(&o.stdout).ok()?;
+    v.get("tag_name").and_then(|x| x.as_str()).map(|x| x.to_string())
+}
+fn cmd_version(bin: Option<PathBuf>, arg: &str) -> Option<String> {
+    let o = Command::new(bin?).arg(arg).output().ok()?;
+    let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    text.lines().next().map(|x| x.trim().chars().take(80).collect())
+}
+fn upgrader_status(cfg: &Cfg) -> Value {
+    let skills = skills_src(cfg);
+    json!({"komponen": [
+        {"id":"astervideo","nama":"AsterVideo (app+backend Rust)","versi":"0.2.0",
+         "terbaru": latest_github("Ruselmi/aster-video"), "cara":"unduh APK/installer rilis resmi"},
+        {"id":"ffmpeg","nama":"FFmpeg LGPL (bundel APK / sistem PC)",
+         "versi": cmd_version(ffmpeg_bin(), "-version"), "terbaru":"7.1.1 (pin bundel APK)",
+         "cara":"ikut update APK; di PC lewat paket sistem"},
+        {"id":"bloodmotion","nama":"Bloodmotion (PC saja, tidak ada Android)",
+         "versi": if cfg.bin.is_some() { json!("terpasang") } else { Value::Null },
+         "terbaru": latest_github("bikinmotion/bloodmotion"), "cara":"./unduh-bloodmotion.sh + SHA-256"},
+        {"id":"opencode","nama":"OpenCode CLI","versi": cmd_version(which("opencode"), "--version"),
+         "terbaru": latest_github("sst/opencode"), "cara":"installer resmi opencode.ai, lalu skill+MCP otomatis"},
+        {"id":"capy","nama":"Capy (proprietari)","versi": cmd_version(which("capy").or_else(|| which("dock")), "--version"),
+         "terbaru": Value::Null, "cara":"unduh resmi capy.ai saja, tidak dibundel"},
+        {"id":"kilo","nama":"Kilo CLI","versi": cmd_version(which("kilo"), "--version"),
+         "terbaru": Value::Null, "cara":"paket resmi Kilo, lalu skill+MCP otomatis"},
+        {"id":"skill-codemotion","nama":"Skill CodeMotion-Agent-Suite",
+         "versi": tree_sha(&skills.join("codemotion-agent-suite")), "terbaru":"bundel repo ini",
+         "cara":"1-klik: salin ke config app AI + checksum"},
+        {"id":"skill-astertts","nama":"Skill AsterTTS + MCP",
+         "versi": tree_sha(&skills.join("aster-tts")), "terbaru":"bundel repo ini",
+         "cara":"1-klik: salin skill + tulis config MCP + checksum"},
+        {"id":"model-voice","nama":"Model Voice (Arbo/Tutur/Supertonic)",
+         "versi": voice_status(cfg)["terpasang"].clone(), "terbaru":"lihat tab Download",
+         "cara":"paket .zip zstd + SHA-256 dari tab Download"},
+    ]})
+}
+fn upgrader_run(cfg: &Cfg) -> Value {
+    // 1 klik: backup -> install skill/MCP ke semua app AI terdeteksi ->
+    // verifikasi checksum -> laporkan komponen yang butuh unduh resmi.
+    let stamp = now36();
+    let backup = cfg.root.join("backups").join(&stamp);
+    let home = home_dir();
+    let mut backed = 0usize;
+    for rel in [".config/opencode", ".config/kilo", ".config/capy"] {
+        let src = home.join(rel);
+        if src.exists() {
+            if let Ok(n) = copy_tree(&src, &backup.join(rel)) { backed += n; }
+        }
+    }
+    let _ = std::fs::create_dir_all(&backup);
+    let _ = std::fs::write(backup.join("backup.json"),
+        json!({"stamp": stamp, "files": backed}).to_string());
+    let integrasi = install_ai_integrations(cfg);
+    json!({"ok": true, "backup": backup.to_string_lossy(), "backupFiles": backed,
+        "integrasi": integrasi, "status": upgrader_status(cfg),
+        "catatan": "Komponen binary/app/model besar diunduh dari rilis resmi masing-masing (tautan+versi di status); skill/MCP/config diperbarui langsung di sini dengan backup+checksum+rollback."})
+}
+fn upgrader_rollback(cfg: &Cfg) -> Result<Value, String> {
+    let dir = cfg.root.join("backups");
+    let mut stamps: Vec<PathBuf> = std::fs::read_dir(&dir).map_err(|_| "belum ada backup")?
+        .flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+    stamps.sort();
+    let last = stamps.last().ok_or("belum ada backup")?.clone();
+    let home = home_dir();
+    let mut restored = 0usize;
+    for rel in [".config/opencode", ".config/kilo", ".config/capy"] {
+        let src = last.join(rel);
+        if src.exists() { restored += copy_tree(&src, &home.join(rel))?; }
+    }
+    Ok(json!({"ok": true, "dariBackup": last.to_string_lossy(), "files": restored}))
+}
+// ---------- Think Mode + tanya dulu + draf metadata ----------
+fn chat_plan(body: &Value) -> Value {
+    let prompt = s(body, "prompt").trim().to_string();
+    let lower = prompt.to_lowercase();
+    let has = |keys: &[&str]| keys.iter().any(|k| lower.contains(k));
+    let draft_in = body.get("draft").cloned().unwrap_or(json!({}));
+    let pick = |k: &str, cond: bool, val: &str| -> String {
+        let v = s(&draft_in, k);
+        if !v.is_empty() { v.to_string() } else if cond { val.to_string() } else { String::new() }
+    };
+    let tema = pick("tema", has(&["promo","diskon"]), "Promo");
+    let judul = pick("judul", false, "");
+    let isi = pick("isi", prompt.split_whitespace().count() >= 6, &prompt);
+    let suara = pick("suara", has(&["narasi","suara","voice"]), "narasi");
+    let tts = pick("ttsModel", has(&["arbo"]), "arbo");
+    let tts_voice = pick("ttsVoice", has(&["nina"]), "nina");
+    let musik = pick("musik", has(&["musik","lagu","ceria"]), "ceria");
+    let ratio = pick("ratio", has(&["9:16","vertikal"]), "9:16");
+    let durasi = if f(&draft_in, "duration", 0.0) > 0.0 { f(&draft_in, "duration", 6.0) } else { 0.0 };
+    let gaya = pick("gaya", has(&["ungu","neon"]), "ungu");
+    let cc = pick("cc", has(&["cc","subtitle","caption"]), "pop");
+    let transisi = pick("transisi", has(&["fade","whip","zoom","slide"]), "fade");
+    let fields = [
+        ("tema", "Tema videonya apa? (promo, lirik, quotes, info…)", tema.clone()),
+        ("judul", "Judul besar di video apa?", judul.clone()),
+        ("isi", "Isi/subjudul atau naskah lengkapnya apa?", isi.clone()),
+        ("suara", "Pakai suara apa? (narasi AI, musik saja, tanpa suara)", suara.clone()),
+        ("ttsModel", "Model TTS apa? (Arbo ringan, Tutur Nina/Omar, Supertonic)", tts.clone()),
+        ("ttsVoice", "Suara TTS siapa? (Nina, Omar, F1–F5, M1–M5)", tts_voice.clone()),
+        ("musik", "Musik latar apa? (ceria, tenang, tanpa)", musik.clone()),
+        ("ratio", "Rasio apa? (9:16, 16:9, 1:1)", ratio.clone()),
+        ("gaya", "Gaya/warna apa? (ungu, koral, laut, senja)", gaya.clone()),
+        ("cc", "CC/subtitle gaya apa? (pop, karaoke, neon, minimal, tanpa)", cc.clone()),
+        ("transisi", "Transisi apa? (fade, slide, zoom, whip, glitch, blur)", transisi.clone()),
+    ];
+    let questions: Vec<Value> = fields.iter().filter(|(_, _, v)| v.is_empty())
+        .map(|(k, q, _)| json!({"field": k, "tanya": q})).collect();
+    let mut qs = questions;
+    if durasi == 0.0 { qs.push(json!({"field":"duration","tanya":"Durasi berapa detik? (4, 6, 10, 15)"})); }
+    json!({
+        "think": [
+            format!("1. Baca ide: \"{}\"", prompt.chars().take(120).collect::<String>()),
+            format!("2. Cek kelengkapan: {} hal belum dijelaskan -> tanya dulu, tidak mengarang", qs.len()),
+            "3. Susun draf metadata lengkap untuk diedit pengguna".to_string(),
+            "4. Setelah tombol Generate: render lokal (HP: FFmpeg, PC: Bloodmotion bila ada) + CC + SRT".to_string(),
+            "5. Hasil masuk antrean render + riwayat versi proyek".to_string(),
+        ],
+        "questions": qs,
+        "lengkap": qs.is_empty(),
+        "draft": {"tema": tema, "judul": judul, "isi": isi, "suara": suara,
+            "ttsModel": tts, "ttsVoice": tts_voice, "musik": musik, "ratio": ratio,
+            "duration": if durasi == 0.0 { 6.0 } else { durasi }, "gaya": gaya,
+            "cc": cc, "transisi": transisi, "quality": "720p"}
+    })
+}
+
 // ---------- Download model (.zip + zstd ekstrem) ----------
 struct Pack { id: &'static str, name: &'static str, license: &'static str, note: &'static str, url: Option<&'static str>, src: Option<&'static str> }
 const PACKS: [Pack; 5] = [
@@ -968,7 +1189,7 @@ fn handle(cfg: Cfg, jobs: Jobs, mut stream: TcpStream) {
             });
             send_json(&mut stream, 200, &json!({
                 "ok": true, "backend": "rust", "bloodmotion": cfg.bin.is_some(), "version": version,
-                "ffmpeg": ffmpeg_bin().is_some(), "android": is_android(), "terminal": true,
+                "ffmpeg": ffmpeg_bin().is_some(), "android": is_android(), "terminal": true, "upgrader": true, "thinkMode": true,
                 "renderEngine": if cfg.bin.is_some() { "bloodmotion" } else if ffmpeg_bin().is_some() { "ffmpeg-lokal" } else { "tidak ada" },
                 "opencode": which("opencode").is_some(),
                 "capy": which("capy").is_some() || which("dock").is_some(),
@@ -1006,6 +1227,20 @@ fn handle(cfg: Cfg, jobs: Jobs, mut stream: TcpStream) {
             }
         }
         ("POST", "/api/chat") => send_json(&mut stream, 200, &chat_generate(&body)),
+        ("POST", "/api/chat/plan") => send_json(&mut stream, 200, &chat_plan(&body)),
+        (_, "/api/upgrader/status") => send_json(&mut stream, 200, &upgrader_status(&cfg)),
+        ("POST", "/api/upgrader/run") => send_json(&mut stream, 200, &upgrader_run(&cfg)),
+        ("POST", "/api/upgrader/rollback") => match upgrader_rollback(&cfg) {
+            Ok(v) => send_json(&mut stream, 200, &v),
+            Err(e) => send_err(&mut stream, 400, &e),
+        },
+        ("POST", "/api/ai/install-integrations") =>
+            send_json(&mut stream, 200, &install_ai_integrations(&cfg)),
+        (_, "/api/queue") => {
+            let mut list: Vec<Value> = jobs.lock().unwrap().values().cloned().collect();
+            list.sort_by(|a, b| s(b, "id").cmp(s(a, "id")));
+            send_json(&mut stream, 200, &json!({"queue": list}));
+        }
         ("POST", "/api/captions") => {
             let caps = make_captions(s(&body, "text"), clamp_dur(f(&body, "duration", 6.0)));
             send_json(&mut stream, 200, &json!({"captions": caps, "srt": to_srt(&caps)}));

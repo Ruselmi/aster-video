@@ -95,12 +95,45 @@ function renderChatOpts(){
   chips($('#opt-template'),[['','Tanpa template'],...TEMPLATES.map(t=>[t.name,t.name])],chatOpt.template,k=>{chatOpt.template=k;renderChatOpts()});
 }
 function addMsg(html,cls='bot'){const d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;$('#chat-log').appendChild(d);d.scrollIntoView({behavior:'smooth',block:'end'});return d}
-let chatSending=false;
+let chatSending=false,thinkMode=localStorage.getItem('astervideo-think')!=='0',skipPlan=false;
+{const b=$('#btn-think');if(b){const paint=()=>{b.classList.toggle('on',thinkMode);b.setAttribute('aria-pressed',thinkMode)};paint();
+ b.onclick=()=>{thinkMode=!thinkMode;localStorage.setItem('astervideo-think',thinkMode?'1':'0');paint();toast('Think Mode '+(thinkMode?'nyala':'mati'))}}}
+async function planChat(prompt){
+  const r=await fetch(api('/api/chat/plan'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({prompt})});
+  const plan=await r.json();if(!r.ok)throw new Error(plan.error||r.status);
+  const d=plan.draft;
+  const field=(k,label,val)=>`<div class="field"><label>${label}</label><input data-draft="${k}" value="${esc(val??'')}"></div>`;
+  const card=addMsg(`
+    ${thinkMode?`<div class="think-box"><strong>Think Mode — rencana</strong>${plan.think.map(x=>`<div>${esc(x)}</div>`).join('')}</div>`:''}
+    ${plan.questions.length?`<p><strong>Sebelum generate, lengkapi dulu ya:</strong></p>${plan.questions.map(q=>`<div class="muted small">• ${esc(q.tanya)}</div>`).join('')}`:'<p><strong>Draf lengkap.</strong> Cek lalu Generate.</p>'}
+    <h3>Draf metadata (bisa diedit)</h3>
+    ${field('tema','Tema',d.tema)}${field('judul','Judul',d.judul)}${field('isi','Isi / naskah',d.isi)}
+    ${field('suara','Suara (narasi/musik/tanpa)',d.suara)}${field('ttsModel','Model TTS (arbo/tutur/supertonic)',d.ttsModel)}
+    ${field('ttsVoice','Suara TTS (nina/omar/F1..M5)',d.ttsVoice)}${field('musik','Musik (ceria/tenang/tanpa)',d.musik)}
+    ${field('ratio','Rasio (9:16/16:9/1:1)',d.ratio)}${field('duration','Durasi detik',d.duration)}
+    ${field('gaya','Gaya (ungu/koral/laut/senja)',d.gaya)}${field('cc','CC (pop/karaoke/neon/minimal/tanpa)',d.cc)}
+    ${field('transisi','Transisi (fade/slide/zoom/whip/glitch/blur)',d.transisi)}
+    <button class="btn primary big" data-generate>Generate</button>`);
+  card.querySelector('[data-generate]').onclick=()=>{
+    const g={};card.querySelectorAll('[data-draft]').forEach(i=>g[i.dataset.draft]=i.value.trim());
+    chatOpt.ratio=g.ratio||chatOpt.ratio;chatOpt.duration=+g.duration||6;chatOpt.style=g.gaya||chatOpt.style;chatOpt.transition=g.transisi||chatOpt.transition;
+    proj={...proj,title:g.judul||proj.title,sub:g.isi||proj.sub,theme:g.gaya||proj.theme,
+      ccText:g.cc==='tanpa'?'':(g.isi||''),cc:g.cc!=='tanpa',ccStyle:['pop','karaoke','neon','minimal'].includes(g.cc)?g.cc:'pop',
+      voiceText:g.suara==='narasi'?(g.isi||''):'',voiceEngine:g.ttsModel||'arbo',voiceName:g.ttsVoice||'',
+      audio:g.musik||'ceria',ratio:chatOpt.ratio,duration:chatOpt.duration,transition:chatOpt.transition};
+    saveVersion('draf: '+(g.judul||prompt.slice(0,40)));
+    skipPlan=true;$('#chat-prompt').value=(g.judul?g.judul+'. ':'')+(g.isi||prompt);$('#btn-chat-send').click();
+  };
+}
 $('#btn-chat-send').onclick=async()=>{
   if(chatSending)return;
   const prompt=$('#chat-prompt').value.trim();if(!prompt)return toast('Tulis prompt dulu');
   chatSending=true;$('#btn-chat-send').disabled=true;
   addMsg(esc(prompt),'user');saveHistory(prompt);
+  if(!skipPlan){chatSending=true;$('#btn-chat-send').disabled=true;
+    try{await planChat(prompt)}catch(e){addMsg('Gagal membuat rencana: '+esc(e.message)+' — backend lokal belum jalan.')}
+    chatSending=false;$('#btn-chat-send').disabled=false;$('#chat-prompt').value='';autoGrow();return}
+  skipPlan=false;
   const greet=$('#chat-greet');if(greet)greet.hidden=true;
   $('#chat-prompt').value='';autoGrow();
   const wait=addMsg('<span class="typing">Membuat video</span>');
@@ -361,7 +394,7 @@ fetch(api('/api/health')).then(r=>r.json()).then(h=>{healthCache=h;
 }).catch(()=>{$('#engine-note').textContent='AsterVideo AI · offline'});
 renderChatOpts();renderVoiceOpts();apply();renderProjects();
 const start=new URLSearchParams(location.search).get('view')||(location.hash||'#chat').slice(1);
-if(['chat','editor','download','voice','ai','ffmpeg','terminal'].includes(start))show(start);
+if(['chat','editor','download','voice','ai','ffmpeg','terminal','upgrade'].includes(start))show(start);
 
 /* ===== Chat ala ChatGPT: sidebar, riwayat, saran, streaming ===== */
 function openSidebar(){$('#sidebar').classList.add('open');$('#side-overlay').hidden=false;renderHistory()}
@@ -582,4 +615,62 @@ if(new URLSearchParams(location.search).get('dialog')==='export')openExportDialo
  if(btn){btn.onclick=()=>{runTerm(inp.value);inp.value=''};
    inp.addEventListener('keydown',e=>{if(e.key==='Enter'){runTerm(inp.value);inp.value=''}});
    $$('#term-quick [data-cmd]').forEach(b=>b.onclick=()=>runTerm(b.dataset.cmd));}
+}
+
+/* ===== Riwayat versi proyek ===== */
+function saveVersion(label){
+  const list=JSON.parse(localStorage.getItem('astervideo-versions')||'[]');
+  list.unshift({label,at:new Date().toISOString(),proj:{...proj}});
+  localStorage.setItem('astervideo-versions',JSON.stringify(list.slice(0,30)));
+  renderVersions();
+}
+function renderVersions(){
+  const el=$('#version-list');if(!el)return;
+  const list=JSON.parse(localStorage.getItem('astervideo-versions')||'[]');
+  el.innerHTML=list.length?list.map((v,i)=>`<div class="card"><strong>${esc(v.label)}</strong>
+    <small>${new Date(v.at).toLocaleString('id-ID')} · ${esc(v.proj.title||'')}</small>
+    <div class="row"><button class="btn" data-restore="${i}">Pulihkan versi ini</button></div></div>`).join('')
+    :'<p class="muted small">Belum ada versi tersimpan. Versi tersimpan tiap Generate dari draf.</p>';
+  el.querySelectorAll('[data-restore]').forEach(b=>b.onclick=()=>{
+    proj={...DEFAULT,...list[+b.dataset.restore].proj};curT=0;apply();show('editor');toast('Versi dipulihkan')});
+}
+/* ===== Package Upgrader + antrean ===== */
+async function loadUpgrade(){
+  const el=$('#upgrade-list');el.innerHTML='<p class="muted small">Mengecek versi semua komponen…</p>';
+  try{
+    const j=await (await fetch(api('/api/upgrader/status'))).json();
+    el.innerHTML=j.komponen.map(c=>`<div class="card"><strong>${esc(c.nama)}</strong>
+      <small>Terpasang: ${esc(String(c.versi??'belum ada'))}</small>
+      <small>Terbaru: ${esc(String(c.terbaru??'tidak diketahui (offline/gated)'))}</small>
+      <small>${esc(c.cara)}</small></div>`).join('');
+  }catch(e){el.innerHTML='<p class="muted small">Backend belum jalan: '+esc(e.message)+'</p>'}
+  loadQueue();renderVersions();
+}
+async function loadQueue(){
+  const el=$('#queue-list');if(!el)return;
+  try{
+    const j=await (await fetch(api('/api/queue'))).json();
+    el.innerHTML=j.queue.length?j.queue.slice(0,10).map(q=>`<div class="card"><strong>${esc(q.id)}</strong>
+      <small>${esc(q.status)} · ${Math.round(q.progress||0)}% · ${esc(q.engine||q.op||'')} ${esc(q.message||q.error||'')}</small></div>`).join('')
+      :'<p class="muted small">Antrean kosong.</p>';
+  }catch{el.innerHTML='<p class="muted small">Backend belum jalan.</p>'}
+}
+{const all=$('#btn-upgrade-all'),check=$('#btn-upgrade-check'),rb=$('#btn-upgrade-rollback'),ai=$('#btn-ai-integrate');
+ if(check)check.onclick=loadUpgrade;
+ if(all)all.onclick=async()=>{all.disabled=true;$('#upgrade-result').innerHTML='<p class="muted small">Upgrade semua: backup → pasang skill/MCP → checksum…</p>';
+   try{const j=await (await fetch(api('/api/upgrader/run'),{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).json();
+     $('#upgrade-result').innerHTML=`<div class="card"><strong>Upgrade selesai</strong>
+       <small>Backup: ${esc(j.backup)} (${j.backupFiles} file) — rollback tersedia.</small>
+       ${j.integrasi.apps.map(a=>`<small>${esc(a.app)}: ${a.terdeteksi?('skill '+a.skillFiles+' file · MCP '+(a.mcpTertulis?'tertulis':'gagal')+' · checksum '+esc(a.checksumSkill||'')):esc(a.catatan||'belum terinstall')}</small>`).join('')}
+       <small>${esc(j.catatan)}</small></div>`;
+     loadUpgrade();
+   }catch(e){$('#upgrade-result').innerHTML='<p class="muted small">Gagal: '+esc(e.message)+'</p>'}
+   all.disabled=false};
+ if(rb)rb.onclick=async()=>{try{const j=await (await fetch(api('/api/upgrader/rollback'),{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).json();
+   toast(j.error||('Rollback dari '+j.dariBackup+' ('+j.files+' file)'))}catch(e){toast('Rollback gagal: '+e.message)}};
+ if(ai)ai.onclick=async()=>{try{const j=await (await fetch(api('/api/ai/install-integrations'),{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).json();
+   $('#upgrade-result').innerHTML='<div class="card"><strong>Skill+MCP dipasang</strong>'+j.apps.map(a=>`<small>${esc(a.app)}: ${a.terdeteksi?('skill '+a.skillFiles+' file, MCP '+(a.mcpTertulis?'tertulis':'gagal')):esc(a.catatan||'belum terinstall')}</small>`).join('')+'</div>';
+ }catch(e){toast('Gagal: '+e.message)}};
+ document.querySelectorAll('[data-go="upgrade"]').forEach(b=>b.addEventListener('click',loadUpgrade));
+ renderVersions();
 }

@@ -1,0 +1,10 @@
+{
+  "type": "camera_zoom",
+  "desc": "Dolly/zoom kamera halus + DOF latar",
+  "params": {
+    "from": 1,
+    "to": 1.2,
+    "easing": "easeInOutCubic"
+  },
+  "code": "gsap.to('.camera',{scale:1.2,ease:'power2.inOut'})"
+}

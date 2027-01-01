@@ -124,6 +124,8 @@ class MainActivity : Activity() {
             // Segarkan UI/contoh tiap versi app; renders/downloads pengguna dipertahankan.
             extractAssets("public", File(root, "public"))
             extractAssets("examples", File(root, "examples"))
+            extractAssets("skills", File(root, "skills"))
+            extractAssets("mcp", File(root, "mcp"))
             File(root, "renders").mkdirs()
             File(root, "downloads").mkdirs()
             val nativeDir = applicationInfo.nativeLibraryDir

@@ -1,0 +1,9 @@
+{
+  "type": "parallax_3d",
+  "desc": "3 lapis kedalaman bergerak beda kecepatan",
+  "params": {
+    "layers": 3,
+    "depth": 0.6
+  },
+  "code": "layers.forEach((l,i)=>gsap.to(l,{x:(i+1)*18*depth,ease:'none'}))"
+}

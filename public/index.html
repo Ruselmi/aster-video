@@ -27,6 +27,7 @@
     <button class="side-link" data-go="ffmpeg">Alat FFmpeg</button>
     <button class="side-link" data-go="voice">Voice Gen</button>
     <button class="side-link" data-go="terminal">Terminal</button>
+    <button class="side-link" data-go="upgrade">Package Upgrader</button>
     <h3>Tampilan</h3>
     <button class="side-link" id="btn-mode" aria-pressed="false">☀ Mode terang</button>
     <h3>Warna dinamis</h3>
@@ -74,6 +75,7 @@
       </div>
       <div class="composer">
         <button class="iconbtn" id="btn-opts" aria-label="Opsi video" title="Opsi video">+</button>
+        <button class="chip" id="btn-think" aria-pressed="true" title="Think Mode: tampilkan langkah rencana">Think</button>
         <textarea id="chat-prompt" rows="1" placeholder="Minta buat video…" aria-label="Prompt buat video"></textarea>
         <button class="sendbtn" id="btn-chat-send" aria-label="Kirim"><svg viewBox="0 0 24 24"><path d="M12 19V6m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
       </div>
@@ -85,7 +87,7 @@
   <section id="view-download" class="view">
     <header class="topbar"><div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>
       <div><strong>Download Model</strong><small>Free-license · .zip + zstd ekstrem</small></div></div></header>
-    <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button class="on" data-go="download">Download</button><button data-go="voice">Voice</button><button data-go="ai">AI</button><button data-go="ffmpeg">FFmpeg</button><button data-go="terminal">Terminal</button></div>
+    <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button class="on" data-go="download">Download</button><button data-go="voice">Voice</button><button data-go="ai">AI</button><button data-go="ffmpeg">FFmpeg</button><button data-go="terminal">Terminal</button><button data-go="upgrade">Upgrade</button></div>
     <div class="card install-card" id="install-card">
       <strong>Pasang AsterVideo (PWA)</strong>
       <small id="install-status">Pasang sebagai aplikasi standalone — ikon di layar utama, buka layar penuh, shell tetap jalan offline.</small>
@@ -129,7 +131,7 @@
   <section id="view-voice" class="view">
     <header class="topbar"><div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12" fill="none" stroke="#fff" stroke-width="2"/><circle cx="6.5" cy="18" r="2.5" fill="#fff"/><circle cx="16.5" cy="16" r="2.5" fill="#fff"/></svg></span>
       <div><strong>Voice Gen</strong><small>AsterTTS 3 mesin · API lokal</small></div></div></header>
-    <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button data-go="download">Download</button><button class="on" data-go="voice">Voice</button><button data-go="ai">AI</button><button data-go="ffmpeg">FFmpeg</button><button data-go="terminal">Terminal</button></div>
+    <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button data-go="download">Download</button><button class="on" data-go="voice">Voice</button><button data-go="ai">AI</button><button data-go="ffmpeg">FFmpeg</button><button data-go="terminal">Terminal</button><button data-go="upgrade">Upgrade</button></div>
     <div class="field"><label for="voice-text">Teks narasi (juga jadi CC)</label>
       <textarea id="voice-text" rows="3">Halo, ini narasi AsterVideo dalam bahasa Indonesia.</textarea></div>
     <div class="opt-row" id="voice-engine"></div>
@@ -147,7 +149,7 @@
   <section id="view-ai" class="view">
     <header class="topbar"><div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3" fill="none" stroke="#fff" stroke-width="2"/><path d="M12 7V4" stroke="#fff" stroke-width="2"/></svg></span>
       <div><strong>Mesin AI</strong><small>Pilih mesin buat video</small></div></div></header>
-    <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button data-go="download">Download</button><button data-go="voice">Voice</button><button class="on" data-go="ai">AI</button><button data-go="ffmpeg">FFmpeg</button><button data-go="terminal">Terminal</button></div>
+    <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button data-go="download">Download</button><button data-go="voice">Voice</button><button class="on" data-go="ai">AI</button><button data-go="ffmpeg">FFmpeg</button><button data-go="terminal">Terminal</button><button data-go="upgrade">Upgrade</button></div>
     <div id="ai-list" class="cards"></div>
   </section>
 
@@ -172,7 +174,7 @@
   <section id="view-terminal" class="view">
     <header class="topbar"><div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z" fill="none" stroke="#fff" stroke-width="2"/><path d="M7 9l3 3-3 3M12 15h5" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>
       <div><strong>Terminal</strong><small>Shell asli perangkat ini · langsung jalan, tanpa install</small></div></div></header>
-    <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button data-go="download">Download</button><button data-go="voice">Voice</button><button data-go="ai">AI</button><button data-go="ffmpeg">FFmpeg</button><button class="on" data-go="terminal">Terminal</button></div>
+    <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button data-go="download">Download</button><button data-go="voice">Voice</button><button data-go="ai">AI</button><button data-go="ffmpeg">FFmpeg</button><button class="on" data-go="terminal">Terminal</button><button data-go="upgrade">Upgrade</button></div>
     <div class="opt-row" id="term-quick">
       <button class="chip" data-cmd="uname -a; id; pwd">Info perangkat</button>
       <button class="chip" data-cmd="ffmpeg -version | head -1">Versi FFmpeg</button>
@@ -186,6 +188,24 @@ Ketik perintah lalu Jalankan. Contoh: ls, ffmpeg -version, uname -a
       placeholder="perintah shell…" style="flex:1;min-height:48px" aria-label="Perintah terminal">
       <button class="btn primary" id="term-run">Jalankan</button></div>
     <p class="muted small">API: <code>POST /api/terminal {cmd}</code> · backend bind 127.0.0.1 di perangkat ini.</p>
+  </section>
+
+  <!-- ===== Package Upgrader ===== -->
+  <section id="view-upgrade" class="view">
+    <header class="topbar"><div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M12 19V6m0 0-5 5m5-5 5 5M4 21h16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>
+      <div><strong>Package Upgrader</strong><small>1 klik: cek versi · update skill/MCP · checksum · rollback</small></div></div></header>
+    <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button data-go="download">Download</button><button data-go="voice">Voice</button><button data-go="ai">AI</button><button data-go="ffmpeg">FFmpeg</button><button data-go="terminal">Terminal</button><button class="on" data-go="upgrade">Upgrade</button></div>
+    <button class="btn primary big" id="btn-upgrade-all">Upgrade Semua (1 Klik)</button>
+    <div class="row"><button class="btn" id="btn-upgrade-check">Cek Versi</button>
+    <button class="btn" id="btn-upgrade-rollback">Rollback</button>
+    <button class="btn" id="btn-ai-integrate">Pasang Skill+MCP ke App AI</button></div>
+    <p class="muted small">OpenCode baru terinstall? Skill CodeMotion + AsterTTS dan MCP AsterTTS otomatis terpasang ke config-nya lewat tombol ini / Upgrade Semua. Capy/Kilo sebisa config resminya. Binary/app/model besar diunduh dari rilis resmi (versi+tautan di bawah), tidak dibundel diam-diam.</p>
+    <div id="upgrade-list" class="cards"><div class="empty-state"><strong>Belum dicek</strong><small>Tekan Cek Versi atau Upgrade Semua.</small></div></div>
+    <div id="upgrade-result"></div>
+    <h2>Antrean Render</h2>
+    <div id="queue-list" class="cards"><p class="muted small">Memuat antrean…</p></div>
+    <h2>Riwayat Versi Proyek</h2>
+    <div id="version-list" class="cards"></div>
   </section>
 
   <!-- ===== Editor Mode ===== -->

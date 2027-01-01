@@ -1,0 +1,8 @@
+{
+  "type": "transition_whip",
+  "desc": "Whip-pan antar scene + motion blur + whoosh",
+  "params": {
+    "direction": "left"
+  },
+  "code": "gsap.to(scene,{xPercent:-100,filter:'blur(8px)',ease:'power3.in'})"
+}

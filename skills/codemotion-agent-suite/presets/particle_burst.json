@@ -1,0 +1,9 @@
+{
+  "type": "particle_burst",
+  "desc": "Partikel ber-seed, gravitasi+inersia, terbatas",
+  "params": {
+    "count": 120,
+    "seed": 42
+  },
+  "code": "seeded particles, velocity+gravity, fade out"
+}

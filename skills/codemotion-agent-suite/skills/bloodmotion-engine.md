@@ -1,0 +1,2 @@
+# bloodmotion-engine
+Engine utama. HTML/CSS/SVG/canvas/WebGL/GSAP -> MP4/WebM/GIF tanpa Chrome/Puppeteer/GPU; FFmpeg eksternal untuk encoding kualitas. Pakai preset library; animasi deterministik berbasis waktu frame (seekable), hindari Math.random tanpa seed, setTimeout, requestAnimationFrame bebas. Font lokal terdaftar. Cek: WebGL terbatas di sebagian platform, font CJK/Indic celah — uji frame draft.

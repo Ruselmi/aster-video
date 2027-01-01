@@ -1,0 +1,81 @@
+{
+  "engine": "bloodmotion",
+  "fps": 30,
+  "resolution": "1080x1920",
+  "audio": {
+    "music": "beat.mp3",
+    "lufs": -14
+  },
+  "scenes": [
+    {
+      "id": "intro",
+      "durationFrames": 90,
+      "template": "cinematic_intro",
+      "animations": [
+        {
+          "type": "text_reveal",
+          "easing": "easeOutExpo",
+          "params": {
+            "text": "AsterVideo",
+            "staggerMs": 60
+          }
+        },
+        {
+          "type": "camera_zoom",
+          "easing": "easeInOutCubic",
+          "from": 1,
+          "to": 1.2
+        },
+        {
+          "type": "parallax_3d",
+          "params": {
+            "layers": 3,
+            "depth": 0.6
+          }
+        },
+        {
+          "type": "glass_neon_material",
+          "params": {
+            "accent": "#7c5cff"
+          }
+        }
+      ],
+      "audio": [
+        {
+          "cue": "whoosh",
+          "atFrame": 0
+        },
+        {
+          "cue": "impact",
+          "atFrame": 45
+        }
+      ]
+    },
+    {
+      "id": "payoff",
+      "durationFrames": 60,
+      "template": "logo_outro",
+      "animations": [
+        {
+          "type": "particle_burst",
+          "params": {
+            "count": 120,
+            "seed": 42
+          }
+        },
+        {
+          "type": "transition_whip",
+          "params": {
+            "direction": "left"
+          }
+        }
+      ],
+      "audio": [
+        {
+          "cue": "impact",
+          "atFrame": 10
+        }
+      ]
+    }
+  ]
+}

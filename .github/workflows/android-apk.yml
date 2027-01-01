@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['android/**', 'public/**', 'backend-rust/**', 'examples/**', '.github/workflows/android-apk.yml']
+    paths: ['android/**', 'public/**', 'backend-rust/**', 'examples/**', 'skills/**', 'mcp/**', '.github/workflows/android-apk.yml']
 permissions:
   contents: write
 jobs:
@@ -105,6 +105,8 @@ jobs:
           mkdir -p android/app/src/main/assets
           cp -r public android/app/src/main/assets/public
           cp -r examples android/app/src/main/assets/examples
+          cp -r skills android/app/src/main/assets/skills
+          cp -r mcp android/app/src/main/assets/mcp
 
       - name: Build APK debug-signed arm64 arm32 universal
         working-directory: android
