@@ -55,6 +55,26 @@ fn which(name: &str) -> Option<PathBuf> {
     }
     None
 }
+fn env_bin(key: &str, name: &str) -> Option<PathBuf> {
+    if let Ok(v) = std::env::var(key) {
+        let p = PathBuf::from(&v);
+        if p.exists() { return Some(p); }
+    }
+    which(name)
+}
+fn ffmpeg_bin() -> Option<PathBuf> { env_bin("FFMPEG_BIN", "ffmpeg") }
+fn ffprobe_bin() -> Option<PathBuf> { env_bin("FFPROBE_BIN", "ffprobe") }
+fn is_android() -> bool { std::env::var("ASTER_ANDROID").map(|v| v == "1").unwrap_or(false) }
+fn font_arg() -> String {
+    match std::env::var("FONT_FILE") {
+        Ok(f) if Path::new(&f).exists() => format!("fontfile='{}':", f.replace('\\', "/").replace(':', "\\:")),
+        _ => String::new(),
+    }
+}
+fn dt_text(x: &str) -> String {
+    x.chars().map(|c| if "':\\%".contains(c) { ' ' } else { c }).collect::<String>()
+        .split_whitespace().collect::<Vec<_>>().join(" ")
+}
 fn s<'a>(v: &'a Value, k: &str) -> &'a str { v.get(k).and_then(|x| x.as_str()).unwrap_or("") }
 fn f(v: &Value, k: &str, d: f64) -> f64 {
     v.get(k).and_then(|x| x.as_f64().or_else(|| x.as_str().and_then(|t| t.parse().ok()))).unwrap_or(d)
@@ -209,7 +229,7 @@ fn film_html(p: &Value, w: u32, h: u32, caps: &[Value], has_voice: bool) -> Stri
 fn make_tone(file: &Path, kind: &str, dur: f64) -> bool {
     let freqs: Vec<&str> = if kind == "tenang" { vec!["261.63", "329.63", "392"] } else { vec!["523.25", "659.25", "783.99"] };
     let expr = freqs.iter().enumerate().map(|(i, fr)| format!("0.16*sin(2*PI*{}*t+{})", fr, i)).collect::<Vec<_>>().join("+");
-    Command::new("ffmpeg").args(["-y", "-f", "lavfi", "-i",
+    Command::new(ffmpeg_bin().unwrap_or_else(|| PathBuf::from("ffmpeg"))).args(["-y", "-f", "lavfi", "-i",
         &format!("aevalsrc='{}':s=44100:d={}", expr, fmt_num(dur)),
         "-af", &format!("afade=t=in:d=0.3,afade=t=out:st={}:d=0.6", fmt_num((dur - 0.6).max(0.0))),
         &file.to_string_lossy()])
@@ -333,8 +353,53 @@ fn run_streaming(mut cmd: Command, jobs: &Jobs, id: &str, ffmpeg_total_us: f64) 
     if status.success() { Ok(buf) } else { Err(format!("keluar kode {}: {}", status.code().unwrap_or(-1), tail(&buf, 600))) }
 }
 
+fn render_local_ffmpeg(_cfg: &Cfg, jobs: &Jobs, id: &str, p: &Value, dir: &Path, film: &Path,
+    w: u32, h: u32, dur: f64, caps: &[Value], has_voice: bool) -> Result<PathBuf, String> {
+    // Render lokal HP/PC tanpa Bloodmotion (Bloodmotion tidak ada build Android):
+    // latar gradien lavfi + drawtext judul/sub/CC + transisi fade/slide/zoom sederhana.
+    let ff = ffmpeg_bin().ok_or("FFmpeg lokal tidak ditemukan")?;
+    let out = dir.join("astervideo.mp4");
+    let title = dt_text(if s(p, "title").is_empty() { "AsterVideo" } else { s(p, "title") });
+    let sub = dt_text(s(p, "sub"));
+    let trans = s(p, "transition");
+    let fade = format!("fade=t=in:st=0:d=0.5,fade=t=out:st={:.2}:d=0.5", (dur - 0.5).max(0.5));
+    let title_y = match trans {
+        "slide" => format!("y='h*0.38-40*exp(-3*t)'"),
+        "zoom" => "y='h*0.38'".to_string(),
+        _ => "y='h*0.38'".to_string(),
+    };
+    let fs = (w as f64 * 0.075) as u32;
+    let mut vf = format!(
+        "drawbox=x=0:y=ih*0.55:w=iw:h=ih*0.45:color=0x120a24@0.85:t=fill,drawtext={}text='{}':fontsize={}:fontcolor=white:x=(w-text_w)/2:{}:shadowcolor=black@0.6:shadowx=2:shadowy=2,drawtext={}text='{}':fontsize={}:fontcolor=0xd8ccff:x=(w-text_w)/2:y=h*0.52",
+        font_arg(), title, fs, title_y, font_arg(), sub, (fs as f64 * 0.45) as u32);
+    for c in caps {
+        let txt = dt_text(s(c, "text"));
+        if txt.is_empty() { continue; }
+        vf.push_str(&format!(
+            ",drawtext={}text='{}':fontsize={}:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=12:x=(w-text_w)/2:y=h*0.86:enable='gte(t,{:.2})*lt(t,{:.2})'",
+            font_arg(), txt, (fs as f64 * 0.5) as u32, f(c, "start", 0.0), f(c, "end", dur)));
+    }
+    vf.push_str(&format!(",{}", fade));
+    let audio_file = if has_voice { film.join("narasi.wav") } else { film.join("nada.wav") };
+    let has_audio = audio_file.exists();
+    let mut args: Vec<String> = vec!["-y".into(), "-progress".into(), "pipe:1".into(), "-nostats".into(),
+        "-f".into(), "lavfi".into(), "-i".into(),
+        format!("gradients=s={}x{}:d={:.2}:r=30:c0=0x7c5cff:c1=0xff4d6d:c2=0x120a24:c3=0x2a1650", w, h, dur)];
+    if has_audio { args.push("-i".into()); args.push(audio_file.to_string_lossy().to_string()); }
+    args.extend(["-vf".into(), vf, "-c:v".into(), "mpeg4".into(), "-q:v".into(), "3".into(),
+        "-pix_fmt".into(), "yuv420p".into(), "-r".into(), "30".into()]);
+    if has_audio { args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "128k".into(), "-shortest".into()]); }
+    args.push(out.to_string_lossy().to_string());
+    job_set(jobs, id, json!({"message": format!("Render lokal FFmpeg {}x{} (Bloodmotion tidak ada di Android)…", w, h), "engine": "ffmpeg-lokal"}));
+    let mut cmd = Command::new(&ff);
+    cmd.args(&args).current_dir(dir);
+    run_streaming(cmd, jobs, id, dur * 1e6).map_err(|e| format!("FFmpeg lokal {}", e))?;
+    if !out.exists() { return Err("Render lokal selesai tanpa file MP4".into()); }
+    Ok(out)
+}
+
 fn render_job(cfg: Cfg, jobs: Jobs, id: String, mut p: Value) -> Result<(), String> {
-    let bin = cfg.bin.clone().ok_or("Binary Bloodmotion tidak ditemukan. Lihat README.")?;
+    let bin = cfg.bin.clone();
     let dir = cfg.renders.join(&id);
     let film = dir.join("film");
     std::fs::create_dir_all(&film).map_err(|e| e.to_string())?;
@@ -353,16 +418,21 @@ fn render_job(cfg: Cfg, jobs: Jobs, id: String, mut p: Value) -> Result<(), Stri
     let mut has_voice = false;
     if !s(&p, "voiceText").trim().is_empty() {
         job_set(&jobs, &id, json!({"message": "Membuat narasi Voice Gen…", "progress": 6}));
-        let v = voice_synth(&cfg, s(&p, "voiceText"),
+        match voice_synth(&cfg, s(&p, "voiceText"),
             if s(&p, "voiceEngine").is_empty() { "arbo" } else { s(&p, "voiceEngine") },
-            s(&p, "voiceName"), f(&p, "voiceSpeed", 1.0), &film.join("narasi.wav"))?;
-        has_voice = true;
-        job_set(&jobs, &id, json!({"voice": v}));
+            s(&p, "voiceName"), f(&p, "voiceSpeed", 1.0), &film.join("narasi.wav")) {
+            Ok(v) => { has_voice = true; job_set(&jobs, &id, json!({"voice": v})); }
+            Err(e) => {
+                // Di HP model TTS belum tentu ada: render tetap jalan dengan nada + label jujur.
+                job_set(&jobs, &id, json!({"message": format!("Voice Gen belum tersedia di perangkat ini ({}), memakai nada latar", tail(&e, 120))}));
+                if let Some(o) = p.as_object_mut() { o.insert("audio".into(), json!("ceria")); }
+            }
+        }
     }
-    let custom = s(&p, "customHtml");
+    let custom = s(&p, "customHtml").to_string();
     if custom.len() > 50 {
         if custom.len() > 500_000 { return Err("HTML impor terlalu besar (maks 500 KB)".into()); }
-        std::fs::write(film.join("index.html"), custom).map_err(|e| e.to_string())?;
+        std::fs::write(film.join("index.html"), &custom).map_err(|e| e.to_string())?;
     } else {
         if !has_voice && !s(&p, "audio").is_empty() && s(&p, "audio") != "tanpa"
             && !make_tone(&film.join("nada.wav"), s(&p, "audio"), dur) {
@@ -371,13 +441,24 @@ fn render_job(cfg: Cfg, jobs: Jobs, id: String, mut p: Value) -> Result<(), Stri
         }
         std::fs::write(film.join("index.html"), film_html(&p, w, h, &caps, has_voice)).map_err(|e| e.to_string())?;
     }
-    let out = dir.join("astervideo.mp4");
-    job_set(&jobs, &id, json!({"message": format!("Bloodmotion merender {}×{}…", w, h)}));
-    let mut cmd = Command::new(&bin);
-    cmd.args(["render", &film.to_string_lossy(), "-o", &out.to_string_lossy(), "--quality", "standard", "--progress"])
-        .current_dir(&cfg.root);
-    run_streaming(cmd, &jobs, &id, 0.0).map_err(|e| format!("Bloodmotion {}", e))?;
-    if !out.exists() { return Err("Bloodmotion selesai tanpa file MP4".into()); }
+    let out = match &bin {
+        Some(bin) => {
+            let out = dir.join("astervideo.mp4");
+            job_set(&jobs, &id, json!({"message": format!("Bloodmotion merender {}×{}…", w, h), "engine": "bloodmotion"}));
+            let mut cmd = Command::new(bin);
+            cmd.args(["render", &film.to_string_lossy(), "-o", &out.to_string_lossy(), "--quality", "standard", "--progress"])
+                .current_dir(&cfg.root);
+            run_streaming(cmd, &jobs, &id, 0.0).map_err(|e| format!("Bloodmotion {}", e))?;
+            if !out.exists() { return Err("Bloodmotion selesai tanpa file MP4".into()); }
+            out
+        }
+        None => {
+            if custom.len() > 50 {
+                return Err("Impor HTML/GSAP butuh Bloodmotion (tidak ada build Android); render template/CC lokal tetap bisa tanpa HTML impor".into());
+            }
+            render_local_ffmpeg(&cfg, &jobs, &id, &p, &dir, &film, w, h, dur, &caps, has_voice)?
+        }
+    };
     let bytes = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
     job_set(&jobs, &id, json!({"progress": 100, "status": "done",
         "url": format!("/renders/{}/astervideo.mp4", id), "bytes": bytes}));
@@ -386,7 +467,7 @@ fn render_job(cfg: Cfg, jobs: Jobs, id: String, mut p: Value) -> Result<(), Stri
 
 // ---------- FFmpeg ----------
 fn ffprobe_dur(file: &Path) -> f64 {
-    Command::new("ffprobe").args(["-v", "error", "-show_entries", "format=duration",
+    Command::new(ffprobe_bin().unwrap_or_else(|| PathBuf::from("ffprobe"))).args(["-v", "error", "-show_entries", "format=duration",
         "-of", "csv=p=0", &file.to_string_lossy()])
         .output().ok()
         .and_then(|o| String::from_utf8_lossy(&o.stdout).trim().parse().ok())
@@ -398,12 +479,12 @@ fn safe_upload(cfg: &Cfg, name: &str) -> Option<PathBuf> {
     if f.exists() { Some(f) } else { None }
 }
 fn has_audio(file: &Path) -> bool {
-    Command::new("ffprobe").args(["-v", "error", "-select_streams", "a",
+    Command::new(ffprobe_bin().unwrap_or_else(|| PathBuf::from("ffprobe"))).args(["-v", "error", "-select_streams", "a",
         "-show_entries", "stream=index", "-of", "csv=p=0", &file.to_string_lossy()])
         .output().map(|o| !String::from_utf8_lossy(&o.stdout).trim().is_empty()).unwrap_or(false)
 }
 fn video_dims(file: &Path) -> (u32, u32) {
-    let o = Command::new("ffprobe").args(["-v", "error", "-select_streams", "v:0",
+    let o = Command::new(ffprobe_bin().unwrap_or_else(|| PathBuf::from("ffprobe"))).args(["-v", "error", "-select_streams", "v:0",
         "-show_entries", "stream=width,height", "-of", "csv=p=0", &file.to_string_lossy()])
         .output().ok();
     let t = o.map(|x| String::from_utf8_lossy(&x.stdout).trim().to_string()).unwrap_or_default();
@@ -434,9 +515,16 @@ fn ffmpeg_args(op: &str, inp: &Path, inp2: Option<&Path>, pr: &Value, out: &Path
                     "-map".into(), "[v]".into(), "-an".into(), o]
             }
         }
-        "compress" => vec!["-i".into(), i, "-c:v".into(), "libx264".into(),
-            "-crf".into(), n("crf", 28.0, 0.0, 51.0), "-preset".into(), "medium".into(),
-            "-c:a".into(), "aac".into(), "-b:a".into(), "96k".into(), o],
+        "compress" => if is_android() {
+            // libx264 itu GPL, tidak dibundel di APK LGPL: pakai encoder mpeg4 bawaan FFmpeg.
+            vec!["-i".into(), i, "-c:v".into(), "mpeg4".into(),
+                "-q:v".into(), fmt_num((num(f(pr, "crf", 0.0), 28.0, 0.0, 51.0) / 51.0 * 30.0 + 1.0).round()),
+                "-c:a".into(), "aac".into(), "-b:a".into(), "96k".into(), o]
+        } else {
+            vec!["-i".into(), i, "-c:v".into(), "libx264".into(),
+                "-crf".into(), n("crf", 28.0, 0.0, 51.0), "-preset".into(), "medium".into(),
+                "-c:a".into(), "aac".into(), "-b:a".into(), "96k".into(), o]
+        },
         "resize" => {
             let w = (num(f(pr, "width", 0.0), 720.0, 16.0, 7680.0) / 2.0).round() * 2.0;
             let h = (num(f(pr, "height", 0.0), 1280.0, 16.0, 7680.0) / 2.0).round() * 2.0;
@@ -445,8 +533,13 @@ fn ffmpeg_args(op: &str, inp: &Path, inp2: Option<&Path>, pr: &Value, out: &Path
             if f(pr, "bitrate", 0.0) != 0.0 { a.push("-b:v".into()); a.push(format!("{}k", n("bitrate", 2000.0, 50.0, 100000.0))); }
             a.extend(["-c:a".into(), "copy".into(), o]); a
         }
-        "extract-audio" => vec!["-i".into(), i, "-vn".into(), "-c:a".into(), "libmp3lame".into(),
-            "-b:a".into(), format!("{}k", n("bitrate", 192.0, 32.0, 320.0)), o],
+        "extract-audio" => if is_android() {
+            vec!["-i".into(), i, "-vn".into(), "-c:a".into(), "aac".into(),
+                "-b:a".into(), format!("{}k", n("bitrate", 192.0, 32.0, 320.0)), o]
+        } else {
+            vec!["-i".into(), i, "-vn".into(), "-c:a".into(), "libmp3lame".into(),
+                "-b:a".into(), format!("{}k", n("bitrate", 192.0, 32.0, 320.0)), o]
+        },
         "add-music" => if audio {
             vec!["-i".into(), i, "-i".into(), i2, "-filter_complex".into(),
                 format!("[1:a]volume={}[m];[0:a][m]amix=inputs=2:duration=first[a]", n("volume", 0.5, 0.0, 2.0)),
@@ -462,8 +555,8 @@ fn ffmpeg_args(op: &str, inp: &Path, inp2: Option<&Path>, pr: &Value, out: &Path
             let text: String = if s(pr, "text").is_empty() { "AsterVideo" } else { s(pr, "text") }
                 .chars().map(|c| if "':\\%".contains(c) { ' ' } else { c }).take(60).collect();
             vec!["-i".into(), i, "-vf".into(),
-                format!("drawtext=text='{}':fontsize={}:fontcolor=white@0.85:x=w-tw-24:y=h-th-24:shadowcolor=black@0.6:shadowx=2:shadowy=2",
-                    text, n("size", 36.0, 10.0, 200.0)),
+                format!("drawtext={}text='{}':fontsize={}:fontcolor=white@0.85:x=w-tw-24:y=h-th-24:shadowcolor=black@0.6:shadowx=2:shadowy=2",
+                    font_arg(), text, n("size", 36.0, 10.0, 200.0)),
                 "-c:a".into(), "copy".into(), o]
         }
         "gif" => vec!["-i".into(), i, "-vf".into(),
@@ -478,9 +571,19 @@ fn ffmpeg_args(op: &str, inp: &Path, inp2: Option<&Path>, pr: &Value, out: &Path
                 num(f(pr, "duration", 0.0), 6.0, 1.0, 3600.0));
             let srt = dir.join("burn.srt");
             std::fs::write(&srt, to_srt(&caps)).map_err(|e| e.to_string())?;
-            vec!["-i".into(), i, "-vf".into(),
-                "subtitles=burn.srt:force_style='FontSize=22,PrimaryColour=&Hffffff,Outline=2'".into(),
-                "-c:a".into(), "copy".into(), o]
+            if is_android() {
+                // libass tidak dibundel: burn-in CC pakai drawtext per caption.
+                let mut vf = String::from("null");
+                for c in &caps {
+                    vf.push_str(&format!(",drawtext={}text='{}':fontsize=42:fontcolor=white:box=1:boxcolor=black@0.65:boxborderw=12:x=(w-text_w)/2:y=h*0.86:enable='gte(t,{:.2})*lt(t,{:.2})'",
+                        font_arg(), dt_text(s(c, "text")), f(c, "start", 0.0), f(c, "end", 6.0)));
+                }
+                vec!["-i".into(), i, "-vf".into(), vf, "-c:a".into(), "copy".into(), o]
+            } else {
+                vec!["-i".into(), i, "-vf".into(),
+                    "subtitles=burn.srt:force_style='FontSize=22,PrimaryColour=&Hffffff,Outline=2'".into(),
+                    "-c:a".into(), "copy".into(), o]
+            }
         }
         "normalize" => vec!["-i".into(), i, "-af".into(), "loudnorm=I=-16:TP=-1.5:LRA=11,aresample=44100".into(),
             "-c:v".into(), "copy".into(), o],
@@ -505,7 +608,7 @@ fn ffmpeg_args(op: &str, inp: &Path, inp2: Option<&Path>, pr: &Value, out: &Path
     })
 }
 fn ffmpeg_job(cfg: Cfg, jobs: Jobs, id: String, body: Value) -> Result<(), String> {
-    if which("ffmpeg").is_none() { return Err("FFmpeg belum terpasang — lihat tab Download".into()); }
+    if ffmpeg_bin().is_none() { return Err("FFmpeg lokal tidak ditemukan".into()); }
     let op = s(&body, "op").to_string();
     let inp = safe_upload(&cfg, s(&body, "input")).ok_or("File utama belum diunggah")?;
     let inp2 = if s(&body, "input2").is_empty() { None } else { safe_upload(&cfg, s(&body, "input2")) };
@@ -514,14 +617,16 @@ fn ffmpeg_job(cfg: Cfg, jobs: Jobs, id: String, body: Value) -> Result<(), Strin
     }
     let dir = cfg.renders.join(&id);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let ext = match op.as_str() { "extract-audio" => "mp3", "gif" => "gif", "thumbnail" => "jpg", _ => "mp4" };
+    let ext = match op.as_str() {
+        "extract-audio" => if is_android() { "m4a" } else { "mp3" },
+        "gif" => "gif", "thumbnail" => "jpg", _ => "mp4" };
     let out = dir.join(format!("hasil-{}.{}", op, ext));
     let pr = body.get("params").cloned().unwrap_or(json!({}));
     let mut args = vec!["-y".to_string(), "-progress".into(), "pipe:1".into(), "-nostats".into()];
     args.extend(ffmpeg_args(&op, &inp, inp2.as_deref(), &pr, &out, &dir)?);
     let total_us = ffprobe_dur(&inp) * 1e6;
     job_set(&jobs, &id, json!({"op": op, "message": format!("FFmpeg {}…", op)}));
-    let mut cmd = Command::new("ffmpeg");
+    let mut cmd = Command::new(ffmpeg_bin().unwrap_or_else(|| PathBuf::from("ffmpeg")));
     cmd.args(&args).current_dir(&dir);
     run_streaming(cmd, &jobs, &id, total_us).map_err(|e| format!("FFmpeg {}", e))?;
     if !out.exists() { return Err("FFmpeg selesai tanpa file hasil".into()); }
@@ -863,7 +968,9 @@ fn handle(cfg: Cfg, jobs: Jobs, mut stream: TcpStream) {
             });
             send_json(&mut stream, 200, &json!({
                 "ok": true, "backend": "rust", "bloodmotion": cfg.bin.is_some(), "version": version,
-                "ffmpeg": which("ffmpeg").is_some(), "opencode": which("opencode").is_some(),
+                "ffmpeg": ffmpeg_bin().is_some(), "android": is_android(), "terminal": true,
+                "renderEngine": if cfg.bin.is_some() { "bloodmotion" } else if ffmpeg_bin().is_some() { "ffmpeg-lokal" } else { "tidak ada" },
+                "opencode": which("opencode").is_some(),
                 "capy": which("capy").is_some() || which("dock").is_some(),
                 "voice": voice_status(&cfg),
                 "resolutions": {"9:16": {"720p": [720,1280], "1080p": [1080,1920], "2k": [1440,2560], "4k": [2160,3840]},
@@ -871,6 +978,32 @@ fn handle(cfg: Cfg, jobs: Jobs, mut stream: TcpStream) {
                                 "1:1": {"720p": [720,720], "1080p": [1080,1080], "2k": [1440,1440], "4k": [2160,2160]}},
                 "transitions": TRANSITIONS
             }));
+        }
+        ("POST", "/api/terminal") => {
+            // Terminal shell asli perangkat (di APK: /system/bin/sh Android).
+            // Backend bind 127.0.0.1; jangan buka LAN tanpa sadar (tanpa auth).
+            let cmd_text = s(&body, "cmd").trim().to_string();
+            if cmd_text.is_empty() { return send_err(&mut stream, 400, "cmd kosong"); }
+            if cmd_text.len() > 4000 { return send_err(&mut stream, 400, "cmd terlalu panjang"); }
+            let sh = if Path::new("/system/bin/sh").exists() { "/system/bin/sh" } else { "sh" };
+            let cwd = if s(&body, "cwd").is_empty() { cfg.root.clone() } else { PathBuf::from(s(&body, "cwd")) };
+            let out = Command::new(sh).arg("-c").arg(&cmd_text)
+                .current_dir(if cwd.is_dir() { &cwd } else { &cfg.root })
+                .env("HOME", &cfg.root)
+                .env("PATH", format!("{}:/system/bin:/system/xbin:/usr/bin:/bin:{}",
+                    std::env::var("ASTER_BIN_DIR").unwrap_or_default(),
+                    std::env::var("PATH").unwrap_or_default()))
+                .output();
+            match out {
+                Ok(o) => {
+                    let mut text = String::from_utf8_lossy(&o.stdout).to_string();
+                    text.push_str(&String::from_utf8_lossy(&o.stderr));
+                    if text.len() > 60000 { text.truncate(60000); text.push_str("\n…(dipotong)"); }
+                    send_json(&mut stream, 200, &json!({"ok": o.status.success(),
+                        "code": o.status.code(), "output": text, "cwd": cwd.to_string_lossy()}));
+                }
+                Err(e) => send_err(&mut stream, 500, &format!("terminal: {}", e)),
+            }
         }
         ("POST", "/api/chat") => send_json(&mut stream, 200, &chat_generate(&body)),
         ("POST", "/api/captions") => {
@@ -926,11 +1059,11 @@ fn handle(cfg: Cfg, jobs: Jobs, mut stream: TcpStream) {
             }
         }
         (_, "/api/ffmpeg/status") => {
-            let ver = if which("ffmpeg").is_some() {
-                Command::new("ffmpeg").arg("-version").output().ok()
+            let ver = if ffmpeg_bin().is_some() {
+                Command::new(ffmpeg_bin().unwrap_or_else(|| PathBuf::from("ffmpeg"))).arg("-version").output().ok()
                     .map(|o| String::from_utf8_lossy(&o.stdout).lines().next().unwrap_or("").to_string())
             } else { None };
-            send_json(&mut stream, 200, &json!({"ffmpeg": which("ffmpeg").is_some(), "version": ver,
+            send_json(&mut stream, 200, &json!({"ffmpeg": ffmpeg_bin().is_some(), "version": ver,
                 "ops": ["trim","concat","compress","resize","extract-audio","add-music","watermark","gif","thumbnail","subtitle","normalize","speed"]}));
         }
         ("POST", "/api/ffmpeg/example") => {
@@ -960,8 +1093,8 @@ fn handle(cfg: Cfg, jobs: Jobs, mut stream: TcpStream) {
             send_json(&mut stream, 202, &json!({"id": id}));
         }
         ("POST", "/api/render") => {
-            if cfg.bin.is_none() {
-                return send_err(&mut stream, 503, "Binary Bloodmotion tidak ditemukan. Lihat README.");
+            if cfg.bin.is_none() && ffmpeg_bin().is_none() {
+                return send_err(&mut stream, 503, "Mesin render tidak ditemukan (Bloodmotion/FFmpeg lokal).");
             }
             let mut p = body.clone();
             if let Some(proj) = body.get("project").filter(|x| x.is_object()) {
@@ -1033,7 +1166,8 @@ fn main() {
         Some(PathBuf::from(&home).join(".local/bin/bloodmotion")),
         which("bloodmotion"),
     ];
-    let bin = candidates.into_iter().flatten().find(|p| p.exists());
+    let bin = if std::env::var("ASTER_NO_BLOODMOTION").map(|v| v=="1").unwrap_or(false) || is_android() { None }
+        else { candidates.into_iter().flatten().find(|p| p.exists()) };
     let cfg = Cfg {
         public: root.join("public"),
         renders: root.join("renders"),

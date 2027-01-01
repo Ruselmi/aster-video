@@ -356,12 +356,12 @@ $$('#seed-row .seed').forEach(b=>b.onclick=()=>{
 $('#fab-create').onclick=()=>{show('chat');const p=$('#chat-prompt');if(p)p.focus()};
 let healthCache=null;
 fetch(api('/api/health')).then(r=>r.json()).then(h=>{healthCache=h;
-  $('#engine-note').textContent='AsterVideo AI · '+(h.bloodmotion?`Bloodmotion ${h.version}`:'backend tanpa Bloodmotion');
+  $('#engine-note').textContent='AsterVideo AI · '+(h.bloodmotion?`Bloodmotion ${h.version}`:h.android?'render lokal HP (FFmpeg)':'render lokal FFmpeg');
   paintToolStatus();
 }).catch(()=>{$('#engine-note').textContent='AsterVideo AI · offline'});
 renderChatOpts();renderVoiceOpts();apply();renderProjects();
 const start=new URLSearchParams(location.search).get('view')||(location.hash||'#chat').slice(1);
-if(['chat','editor','download','voice','ai','ffmpeg'].includes(start))show(start);
+if(['chat','editor','download','voice','ai','ffmpeg','terminal'].includes(start))show(start);
 
 /* ===== Chat ala ChatGPT: sidebar, riwayat, saran, streaming ===== */
 function openSidebar(){$('#sidebar').classList.add('open');$('#side-overlay').hidden=false;renderHistory()}
@@ -558,10 +558,28 @@ if(new URLSearchParams(location.search).get('dialog')==='export')openExportDialo
 {const inp=$('#backend-url'),btn=$('#backend-save'),st=$('#backend-status');
  if(inp){inp.value=localStorage.getItem('astervideo-backend')||'';
   const cek=async()=>{try{const h=await (await fetch(api('/api/health'))).json();
-    st.textContent='✓ Terhubung: backend '+h.backend+' · Bloodmotion '+(h.bloodmotion?h.version:'belum ada')+' · FFmpeg '+(h.ffmpeg?'ada':'belum ada');
-  }catch{st.textContent='Belum terhubung ke '+(apiBase()||location.origin)+' — jalankan backend di PC: HOST=0.0.0.0 ./start-all.sh (LAN tepercaya saja, tanpa auth).'}};
+    st.textContent='✓ Terhubung: backend '+h.backend+(h.android?' di HP ini':'')+' · render '+(h.renderEngine||'-')+' · FFmpeg '+(h.ffmpeg?'ada':'belum ada')+' · terminal '+(h.terminal?'ada':'-');
+  }catch{st.textContent='Belum terhubung ke '+(apiBase()||location.origin)+' — di APK backend HP menyala otomatis; bila memakai PC, jalankan HOST=0.0.0.0 ./start-all.sh di PC.'}};
   btn.onclick=()=>{const v=inp.value.trim().replace(/\/$/,'');
     if(v&&!/^https?:\/\//.test(v)){toast('Alamat harus mulai http://');return}
     if(v)localStorage.setItem('astervideo-backend',v);else localStorage.removeItem('astervideo-backend');
     toast('Alamat backend disimpan');cek()};
   cek();}}
+
+/* ===== Terminal shell asli perangkat ===== */
+{const out=$('#term-out'),inp=$('#term-cmd'),btn=$('#term-run');
+ async function runTerm(cmd){
+   if(!cmd.trim())return;
+   out.textContent+='\n$ '+cmd+'\n'; out.scrollTop=out.scrollHeight;
+   btn.disabled=true;
+   try{
+     const r=await fetch(api('/api/terminal'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({cmd})});
+     const d=await r.json();
+     out.textContent+=(d.output||d.error||'(tanpa output)')+'\n[kode '+(d.code??'-')+']\n';
+   }catch(e){out.textContent+='Gagal: '+e.message+' — backend lokal belum jalan.\n'}
+   btn.disabled=false; out.scrollTop=out.scrollHeight;
+ }
+ if(btn){btn.onclick=()=>{runTerm(inp.value);inp.value=''};
+   inp.addEventListener('keydown',e=>{if(e.key==='Enter'){runTerm(inp.value);inp.value=''}});
+   $$('#term-quick [data-cmd]').forEach(b=>b.onclick=()=>runTerm(b.dataset.cmd));}
+}

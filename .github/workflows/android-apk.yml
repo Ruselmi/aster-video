@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['android/**', 'public/**', '.github/workflows/android-apk.yml']
+    paths: ['android/**', 'public/**', 'backend-rust/**', 'examples/**', '.github/workflows/android-apk.yml']
 permissions:
   contents: write
 jobs:
@@ -15,29 +15,129 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
-      - name: Salin PWA ke assets
+      - uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with: { ndk-version: r27 }
+      - uses: dtolnay/rust-toolchain@stable
+        with: { targets: 'aarch64-linux-android,armv7-linux-androideabi' }
+
+      - name: Cache FFmpeg Android LGPL
+        id: ffmpeg-cache
+        uses: actions/cache@v4
+        with:
+          path: native-out
+          key: ffmpeg-lgpl-7.1.1-freetype-2.13.3-v1
+
+      - name: Bangun FFmpeg LGPL + freetype (arm64 + arm32)
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        env:
+          NDK: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -eux
+          TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64
+          curl -fsSLO https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz
+          curl -fsSLO https://download.savannah.gnu.org/releases/freetype/freetype-2.13.3.tar.xz
+          sha256sum ffmpeg-7.1.1.tar.xz freetype-2.13.3.tar.xz
+          tar xf ffmpeg-7.1.1.tar.xz
+          tar xf freetype-2.13.3.tar.xz
+          build_abi() {
+            ABI=$1; HOST=$2; CCNAME=$3; ARCH=$4; CPU=$5; CROSS=$6
+            export CC=$TC/bin/$CCNAME
+            export AR=$TC/bin/llvm-ar
+            export RANLIB=$TC/bin/llvm-ranlib
+            export STRIP=$TC/bin/llvm-strip
+            PREFIX=$PWD/native-out/$ABI
+            mkdir -p "$PREFIX"
+            # freetype (lisensi FTL/GPLv2, dipakai opsi FTL) untuk drawtext/CC
+            (cd freetype-2.13.3 && make distclean || true
+             ./configure --host=$HOST --prefix="$PREFIX" \
+               --enable-static --disable-shared --without-zlib --without-bzip2 \
+               --without-png --without-harfbuzz --without-brotli
+             make -j"$(nproc)" && make install)
+            export PKG_CONFIG_PATH=$PREFIX/lib/pkgconfig
+            export PKG_CONFIG_LIBDIR=$PREFIX/lib/pkgconfig
+            mkdir -p build-ffmpeg-$ABI
+            (cd build-ffmpeg-$ABI
+             ../ffmpeg-7.1.1/configure \
+               --prefix="$PREFIX" --target-os=android --arch=$ARCH --cpu=$CPU \
+               --enable-cross-compile --cross-prefix=$CROSS \
+               --cc=$CC --sysroot=$TC/sysroot --pkg-config=pkg-config \
+               --enable-static --disable-shared --enable-pic \
+               --disable-doc --disable-ffplay --disable-avdevice --disable-network \
+               --enable-ffmpeg --enable-ffprobe --enable-libfreetype \
+               --extra-cflags="-I$PREFIX/include" --extra-ldflags="-L$PREFIX/lib" \
+               --extra-libs="-lm"
+             make -j"$(nproc)" && make install)
+            # Konfigurasi harus LGPL: tanpa --enable-gpl / --enable-nonfree
+            "$PREFIX/bin/ffmpeg" -version 2>/dev/null || true
+            grep -q "enable-libfreetype" build-ffmpeg-$ABI/ffbuild/config.mak
+            ! grep -E "CONFIG_GPL=yes|CONFIG_NONFREE=yes" build-ffmpeg-$ABI/ffbuild/config.mak
+          }
+          build_abi arm64-v8a aarch64-linux-android aarch64-linux-android24-clang aarch64 armv8-a $TC/bin/aarch64-linux-android-
+          build_abi armeabi-v7a arm-linux-androideabi armv7a-linux-androideabi24-clang arm armv7-a $TC/bin/arm-linux-androideabi-
+
+      - name: Bangun backend Rust Android + rakit jniLibs
+        env:
+          NDK: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          set -eux
+          TC=$NDK/toolchains/llvm/prebuilt/linux-x86_64
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER=$TC/bin/aarch64-linux-android24-clang
+          export CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER=$TC/bin/armv7a-linux-androideabi24-clang
+          cargo build --release --manifest-path backend-rust/Cargo.toml --target aarch64-linux-android
+          cargo build --release --manifest-path backend-rust/Cargo.toml --target armv7-linux-androideabi
+          for abi in arm64-v8a armeabi-v7a; do
+            mkdir -p android/app/src/main/jniLibs/$abi
+            cp native-out/$abi/bin/ffmpeg android/app/src/main/jniLibs/$abi/libffmpeg.so
+            cp native-out/$abi/bin/ffprobe android/app/src/main/jniLibs/$abi/libffprobe.so
+          done
+          cp backend-rust/target/aarch64-linux-android/release/astervideo-backend android/app/src/main/jniLibs/arm64-v8a/libasterbackend.so
+          cp backend-rust/target/armv7-linux-androideabi/release/astervideo-backend android/app/src/main/jniLibs/armeabi-v7a/libasterbackend.so
+          $TC/bin/llvm-strip android/app/src/main/jniLibs/*/*.so
+          for f in android/app/src/main/jniLibs/*/*.so; do
+            echo "== $f $(stat -c%s $f) bytes"
+            $TC/bin/llvm-readelf -h "$f" | grep -E "Class:|Machine:"
+          done
+
+      - name: Salin PWA + contoh ke assets
         run: |
           mkdir -p android/app/src/main/assets
           cp -r public android/app/src/main/assets/public
+          cp -r examples android/app/src/main/assets/examples
+
       - name: Build APK debug-signed arm64 arm32 universal
         working-directory: android
         run: gradle assembleArm64Debug assembleArm32Debug assembleUniversalDebug --stacktrace
-      - name: Kumpulkan dan verifikasi aapt
+
+      - name: Kumpulkan dan verifikasi aapt + native lib
         run: |
           mkdir -p dist
           cp android/app/build/outputs/apk/arm64/debug/app-arm64-debug.apk dist/AsterVideo-arm64-v8a.apk
           cp android/app/build/outputs/apk/arm32/debug/app-arm32-debug.apk dist/AsterVideo-armeabi-v7a.apk
           cp android/app/build/outputs/apk/universal/debug/app-universal-debug.apk dist/AsterVideo-universal.apk
           AAPT=$(ls $ANDROID_HOME/build-tools/*/aapt | sort -V | tail -1)
-          for f in dist/*.apk; do echo "== $f $(stat -c%s $f) bytes"; $AAPT dump badging "$f" | grep -E "package:|native-code|sdkVersion|application-label:"; done
+          for f in dist/*.apk; do
+            echo "== $f $(stat -c%s $f) bytes"
+            $AAPT dump badging "$f" | grep -E "package:|native-code|sdkVersion|application-label:"
+            unzip -l "$f" | grep -E "lib/.*\.so"
+          done
+          # APK per-ABI wajib membawa backend+ffmpeg ABI-nya
+          unzip -l dist/AsterVideo-arm64-v8a.apk | grep "lib/arm64-v8a/libasterbackend.so"
+          unzip -l dist/AsterVideo-arm64-v8a.apk | grep "lib/arm64-v8a/libffmpeg.so"
+          unzip -l dist/AsterVideo-armeabi-v7a.apk | grep "lib/armeabi-v7a/libasterbackend.so"
+          unzip -l dist/AsterVideo-armeabi-v7a.apk | grep "lib/armeabi-v7a/libffmpeg.so"
           sha256sum dist/*.apk | tee dist/SHA256SUMS.txt
+
       - uses: actions/upload-artifact@v4
         with: { name: astervideo-apk, path: dist/* }
+
       - name: Rilis APK
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          if gh release view v0.1.0-apk >/dev/null 2>&1; then
-            gh release upload v0.1.0-apk dist/* --clobber
+          NOTES="APK debug/test-signed LGPL-3.0, jalan langsung di HP tanpa laptop: backend Rust + FFmpeg LGPL (build sendiri, tanpa GPL/nonfree) dibundel arm64-v8a + armeabi-v7a, terminal shell asli di app, render lokal FFmpeg + CC (Bloodmotion tidak ada build Android, jadi mesin render HP adalah FFmpeg; backend PC hanya opsi). Pilih arm64-v8a untuk HP modern, armeabi-v7a untuk 32-bit, atau universal."
+          if gh release view v0.2.0-apk >/dev/null 2>&1; then
+            gh release upload v0.2.0-apk dist/* --clobber
+            gh release edit v0.2.0-apk --notes "$NOTES"
           else
-            gh release create v0.1.0-apk dist/* --title "AsterVideo APK v0.1.0 (arm64 + arm32 + universal)" --notes "APK debug/test-signed LGPL-3.0. UI/editor/CC lokal di WebView; render ekspor Bloodmotion butuh server lokal/PC. Pilih arm64-v8a untuk HP modern, armeabi-v7a untuk 32-bit, atau universal."
+            gh release create v0.2.0-apk dist/* --title "AsterVideo APK v0.2.0 — jalan langsung di HP (arm64 + arm32 + universal)" --notes "$NOTES"
           fi

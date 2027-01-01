@@ -439,3 +439,6 @@ input[type=range]{min-height:44px}
 .chat-scroll{padding-bottom:110px}
 .chat-greet{padding-top:14px}
 .sugg{min-height:68px}
+
+#term-out{background:#0b0b10;color:#d7ffd7;border-radius:18px;padding:14px;min-height:46dvh;max-height:58dvh;overflow:auto;white-space:pre-wrap;word-break:break-word;font:13px/1.55 ui-monospace,Menlo,Consolas,monospace}
+#term-cmd{font-family:ui-monospace,Menlo,Consolas,monospace}

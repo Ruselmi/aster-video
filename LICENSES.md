@@ -14,11 +14,17 @@ tetap terbuka dan pengguna boleh mengganti library LGPL.
   (ter-gitignore). Lisensi font di dalam paket Bloodmotion sendiri
   (`licences/` di paketnya).
 
-## FFmpeg (tidak dibundel)
-- Dipanggil sebagai program sistem terpisah, tidak ditaut statis.
-- FFmpeg berlisensi LGPL-2.1+ (sebagian build GPL bila mengaktifkan
-  komponen GPL seperti libx264). Pasang build LGPL dari distro/paket
-  resmi dan patuhi lisensinya; AsterVideo tidak mendistribusikannya.
+## FFmpeg (dibundel di APK sebagai program terpisah)
+- APK membundel FFmpeg 7.1.1 yang dibangun sendiri di CI dari sumber
+  resmi ffmpeg.org, konfigurasi **LGPL**: tanpa `--enable-gpl` dan
+  tanpa `--enable-nonfree` (libx264/libmp3lame tidak ikut; encoder
+  video mpeg4 + audio aac bawaan FFmpeg). CI memeriksa
+  `CONFIG_GPL`/`CONFIG_NONFREE` tidak aktif.
+- FFmpeg adalah program terpisah (`libffmpeg.so`/`libffprobe.so` di
+  jniLibs, diekstrak Android) yang dipanggil backend sebagai proses,
+  bukan ditaut ke kode AsterVideo; pengguna dapat menggantinya.
+- FreeType 2.13.3 untuk drawtext/CC: lisensi FreeType License (FTL).
+- Di PC, FFmpeg dipasang terpisah dari sistem (build LGPL distro).
 
 ## Lainnya
 - Tidak ada lagu/aset berhak cipta pihak ketiga di repo ini; audio

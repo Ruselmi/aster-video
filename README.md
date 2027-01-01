@@ -28,11 +28,11 @@ Linux kecil: unduh `astervideo_0.2.0_all.deb` (±640 KB) atau portable
 Isinya hanya shell+backend; Bloodmotion/model diunduh resmi saat pertama
 jalan, Node+FFmpeg dari sistem.
 
-Di HP Android: buka alamat backend dari jaringan lokal yang sama
-(backend saat ini bind 127.0.0.1; untuk akses LAN ubah bind dengan sadar —
-endpoint render menjalankan HTML, jadi jangan dibuka ke internet),
-lalu "Tambahkan ke layar utama" untuk memasang PWA. Shell PWA bekerja
-offline; ekspor tetap butuh backend.
+Di HP Android: pasang APK — backend Rust + FFmpeg LGPL dibundel dan
+menyala otomatis di HP, terminal shell asli ada di app, render/CC/
+FFmpeg jalan lokal tanpa laptop dan tanpa install Linux. Mesin render
+HP adalah FFmpeg lokal (Bloodmotion tidak ada build Android); backend
+PC hanya opsi untuk render Bloodmotion.
 
 ## Fitur
 
@@ -91,9 +91,10 @@ offline; ekspor tetap butuh backend.
 
 ## Batas jujur
 
-- Render di HP Android asli **belum teruji**. Bloodmotion tersedia untuk
-  Linux/Windows/macOS; di Android render berjalan lewat backend di
-  komputer lain, atau Termux yang belum dibuktikan.
+- APK v0.2.0 membundel backend Rust Android + FFmpeg LGPL arm64/arm32
+  dan render lokal FFmpeg; bukti CI adalah build + isi native lib +
+  aapt. Uji jalan di HP Android asli (OPPO A18) tetap bukti penutup
+  yang belum dilakukan. Bloodmotion hanya Linux/Windows/macOS.
 - Prompt AI adalah generator template lokal (JSON timeline), bukan model
   cloud. Mesin AI eksternal dipilih di UI; CLI/API-nya belum dieksekusi
   backend — untuk video HTML/GSAP penuh, agent menulis kodenya lalu
@@ -113,29 +114,13 @@ terpisah. Rincian: `LICENSES.md`.
 
 ## APK Android
 
-APK arm64-v8a, armeabi-v7a (32-bit), dan universal ada di rilis `v0.1.0-apk` (debug/test-signed, LGPL-3.0). UI/editor/CC jalan lokal di WebView; render/voice/FFmpeg jalan di backend PC:
-di PC jalankan `HOST=0.0.0.0 ./start-all.sh` (LAN tepercaya saja, backend
-tanpa auth), lalu di APK tab Download isi **Alamat backend**
-`http://<IP-LAN-PC>:8799` → Simpan & cek. Backend Rust/Node mengirim CORS
-agar WebView `file://` boleh memanggil API lintas origin.
-
-## PWA + Material 3 Expressive + Backend Rust
-
-- **PWA penuh**: manifest lengkap (ikon maskable 192/512, screenshot,
-  shortcut Chat/Editor/Download/Voice, `display: standalone`), service
-  worker network-first dengan shell offline, prompt pasang di tab Download
-  (dan ikon pasang di Chat bila browser menawarkannya).
-- **Material 3 Expressive**: warna dinamis 4 seed (Ungu/Koral/Laut/Senja,
-  tersimpan), bentuk membulat besar, tipografi ekspresif, FAB "Buat video",
-  chip, navigation bar, card tonal, animasi pegas yang hormat
-  `prefers-reduced-motion` — di Chat/Editor/Download/FFmpeg/Voice.
-- **Backend Rust** (`backend-rust/`, std + serde_json saja): seluruh API
-  yang sama tanpa Node wajib — health, chat, captions/CC+SRT, render
-  Bloodmotion, 12 alat FFmpeg, Voice Gen (python helper AsterTTS sebagai
-  proses), download pack .zip+zstd, status AI, file statis PWA.
-  `./start-all.sh` memakai binary Rust bila ada, membangunnya bila ada
-  cargo, dan hanya jatuh ke backend Node (`server/server.mjs`) bila
-  keduanya tidak ada. Binary Linux x86_64 di rilis `v0.2.0-rust`.
-  Jujur: Voice Gen tetap memanggil python AsterTTS (model ONNX), dan
-  MCP AsterTTS adalah server stdio python untuk agent — keduanya proses
-  terpisah, bukan di dalam binary Rust.
+APK arm64-v8a, armeabi-v7a (32-bit), dan universal ada di rilis
+`v0.2.0-apk` (debug/test-signed, LGPL-3.0). APK **jalan langsung di
+HP tanpa laptop**: backend Rust Android + FFmpeg LGPL (build CI dari
+sumber resmi, tanpa GPL/nonfree) dibundel sebagai native lib dan
+menyala otomatis di 127.0.0.1:8799, ada **Terminal** shell asli
+Android di app, render lokal FFmpeg + CC burn-in + SRT, alat FFmpeg
+jalan di HP. Bloodmotion tidak ada build Android, jadi render HP
+memakai FFmpeg lokal; backend PC (tab Download) hanya opsi untuk
+render Bloodmotion/HTML impor. Voice Gen di HP butuh model AsterTTS;
+tanpa itu render memakai nada latar dan dilabeli jujur.
