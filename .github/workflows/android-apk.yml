@@ -72,7 +72,7 @@ jobs:
             # Konfigurasi harus LGPL: tanpa --enable-gpl / --enable-nonfree
             "$PREFIX/bin/ffmpeg" -version 2>/dev/null || true
             grep -q "enable-libfreetype" build-ffmpeg-$ABI/ffbuild/config.mak
-            ! grep -E "CONFIG_GPL=yes|CONFIG_NONFREE=yes" build-ffmpeg-$ABI/ffbuild/config.mak
+            ! grep -E "^CONFIG_GPL=yes|CONFIG_NONFREE=yes" build-ffmpeg-$ABI/ffbuild/config.mak
           }
           build_abi arm64-v8a aarch64-linux-android aarch64-linux-android24-clang aarch64 armv8-a $TC/bin/aarch64-linux-android-
           build_abi armeabi-v7a arm-linux-androideabi armv7a-linux-androideabi24-clang arm armv7-a $TC/bin/arm-linux-androideabi-
