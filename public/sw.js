@@ -1,5 +1,5 @@
 /* AsterVideo PWA service worker — network-first shell, offline fallback. */
-const CACHE = 'astervideo-v6-uiux';
+const CACHE = 'astervideo-v7-integrasi';
 const SHELL = [
   './', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png',

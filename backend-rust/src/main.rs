@@ -692,7 +692,7 @@ fn mime(p: &Path) -> &'static str {
 fn send(stream: &mut TcpStream, code: u32, body: &[u8], ctype: &str) {
     let reason = match code { 200 => "OK", 202 => "Accepted", 400 => "Bad Request",
         403 => "Forbidden", 404 => "Not Found", 413 => "Payload Too Large", 503 => "Service Unavailable", _ => "Error" };
-    let head = format!("HTTP/1.1 {} {}\r\ncontent-type: {}\r\ncontent-length: {}\r\ncache-control: no-cache\r\nconnection: close\r\n\r\n",
+    let head = format!("HTTP/1.1 {} {}\r\ncontent-type: {}\r\ncontent-length: {}\r\ncache-control: no-cache\r\naccess-control-allow-origin: *\r\naccess-control-allow-methods: GET,POST,OPTIONS\r\naccess-control-allow-headers: content-type,range\r\naccess-control-expose-headers: content-range,accept-ranges\r\nconnection: close\r\n\r\n",
         code, reason, ctype, body.len());
     let _ = stream.write_all(head.as_bytes());
     let _ = stream.write_all(body);
@@ -720,7 +720,7 @@ fn send_file(stream: &mut TcpStream, f: &Path, method: &str, range: Option<&str>
             if !b.is_empty() { end = b.parse().unwrap_or(end); }
         }
         if len == 0 || start >= len {
-            let head = format!("HTTP/1.1 416 Range Not Satisfiable\r\ncontent-range: bytes */{}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n", len);
+            let head = format!("HTTP/1.1 416 Range Not Satisfiable\r\ncontent-range: bytes */{}\r\ncontent-length: 0\r\naccess-control-allow-origin: *\r\nconnection: close\r\n\r\n", len);
             let _ = stream.write_all(head.as_bytes());
             return;
         }
@@ -728,7 +728,7 @@ fn send_file(stream: &mut TcpStream, f: &Path, method: &str, range: Option<&str>
         code = 206;
     }
     let count = if len == 0 { 0 } else { end - start + 1 };
-    let mut head = format!("HTTP/1.1 {} {}\r\ncontent-type: {}\r\ncontent-length: {}\r\naccept-ranges: bytes\r\ncache-control: no-cache\r\nconnection: close\r\n",
+    let mut head = format!("HTTP/1.1 {} {}\r\ncontent-type: {}\r\ncontent-length: {}\r\naccept-ranges: bytes\r\ncache-control: no-cache\r\naccess-control-allow-origin: *\r\naccess-control-expose-headers: content-range,accept-ranges\r\nconnection: close\r\n",
         code, if code == 206 { "Partial Content" } else { "OK" }, mime(f), count);
     if code == 206 { head += &format!("content-range: bytes {}-{}/{}\r\n", start, end, len); }
     head += "\r\n";
@@ -795,6 +795,11 @@ fn handle(cfg: Cfg, jobs: Jobs, mut stream: TcpStream) {
     let query: HashMap<String, String> = raw_query.split('&').filter(|x| !x.is_empty())
         .filter_map(|kv| kv.split_once('=').map(|(k, v)| (pct_decode(k), pct_decode(v)))).collect();
 
+    if method == "OPTIONS" {
+        let head = "HTTP/1.1 204 No Content\r\ncontent-length: 0\r\naccess-control-allow-origin: *\r\naccess-control-allow-methods: GET,POST,OPTIONS\r\naccess-control-allow-headers: content-type,range\r\naccess-control-max-age: 86400\r\nconnection: close\r\n\r\n";
+        let _ = stream.write_all(head.as_bytes());
+        return;
+    }
     // Upload FFmpeg: streaming ke file, maks 500 MB.
     if path == "/api/ffmpeg/upload" && method == "POST" {
         let name = Path::new(query.get("name").map(|x| x.as_str()).unwrap_or("file.mp4"))
@@ -1039,9 +1044,13 @@ fn main() {
     for d in [&cfg.renders, &cfg.downloads, &cfg.uploads] {
         let _ = std::fs::create_dir_all(d);
     }
-    let listener = TcpListener::bind(("127.0.0.1", cfg.port))
-        .unwrap_or_else(|e| panic!("bind 127.0.0.1:{} gagal: {}", cfg.port, e));
-    println!("AsterVideo backend Rust http://127.0.0.1:{}/  bloodmotion={} tts={}",
+    let host = std::env::var("HOST").unwrap_or_else(|_| "127.0.0.1".into());
+    if host != "127.0.0.1" && host != "localhost" {
+        println!("PERINGATAN: HOST={} — backend tanpa auth terbuka ke LAN. Hanya jaringan tepercaya (mis. HP APK ke PC).", host);
+    }
+    let listener = TcpListener::bind((host.as_str(), cfg.port))
+        .unwrap_or_else(|e| panic!("bind {}:{} gagal: {}", host, cfg.port, e));
+    println!("AsterVideo backend Rust http://{}:{}/  bloodmotion={} tts={}", host,
         cfg.port,
         cfg.bin.as_ref().map(|p| p.to_string_lossy().to_string()).unwrap_or("TIDAK ADA".into()),
         cfg.tts.to_string_lossy());

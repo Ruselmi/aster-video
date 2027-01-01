@@ -113,7 +113,11 @@ terpisah. Rincian: `LICENSES.md`.
 
 ## APK Android
 
-APK arm64-v8a, armeabi-v7a (32-bit), dan universal ada di rilis `v0.1.0-apk` (debug/test-signed, LGPL-3.0). UI/editor/CC jalan lokal di WebView; render ekspor Bloodmotion butuh server lokal/PC.
+APK arm64-v8a, armeabi-v7a (32-bit), dan universal ada di rilis `v0.1.0-apk` (debug/test-signed, LGPL-3.0). UI/editor/CC jalan lokal di WebView; render/voice/FFmpeg jalan di backend PC:
+di PC jalankan `HOST=0.0.0.0 ./start-all.sh` (LAN tepercaya saja, backend
+tanpa auth), lalu di APK tab Download isi **Alamat backend**
+`http://<IP-LAN-PC>:8799` → Simpan & cek. Backend Rust/Node mengirim CORS
+agar WebView `file://` boleh memanggil API lintas origin.
 
 ## PWA + Material 3 Expressive + Backend Rust
 

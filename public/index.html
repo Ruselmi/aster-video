@@ -90,6 +90,13 @@
       <small id="install-status">Pasang sebagai aplikasi standalone — ikon di layar utama, buka layar penuh, shell tetap jalan offline.</small>
       <div class="row"><button class="btn primary" id="btn-install-2">Pasang aplikasi</button></div>
     </div>
+    <div class="card" id="backend-card">
+      <strong>Alamat backend (APK → PC)</strong>
+      <small>Di APK, render/voice/FFmpeg jalan di backend PC. Isi alamat LAN PC, mis. <code>http://192.168.1.10:8799</code>, lalu di PC jalankan <code>HOST=0.0.0.0 ./start-all.sh</code> (LAN tepercaya saja, backend tanpa auth). Kosongkan bila PWA dibuka langsung dari server backend.</small>
+      <div class="row"><input id="backend-url" type="url" inputmode="url" placeholder="http://192.168.1.10:8799" style="flex:1;min-height:44px">
+      <button class="btn primary" id="backend-save">Simpan &amp; cek</button></div>
+      <small class="muted" id="backend-status">memeriksa koneksi backend…</small>
+    </div>
     <div class="cards" id="tool-downloads">
       <div class="card dl-first"><strong>1 · OpenCode CLI</strong>
         <small>Agent coding MIT — unduh pertama, provider bebas/Ollama lokal.</small>

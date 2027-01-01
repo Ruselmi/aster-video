@@ -452,7 +452,7 @@ const MIME = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 't
   '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.mp4': 'video/mp4',
   '.json': 'application/json', '.srt': 'text/plain; charset=utf-8', '.wav': 'audio/wav', '.zip': 'application/zip', '.mp3': 'audio/mpeg', '.gif': 'image/gif', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webm': 'video/webm', '.mov': 'video/quicktime'};
 function send(res, code, body, type = 'application/json') {
-  res.writeHead(code, {'content-type': type, 'cache-control': 'no-cache'});
+  res.writeHead(code, {'content-type': type, 'cache-control': 'no-cache', 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET,POST,OPTIONS', 'access-control-allow-headers': 'content-type,range'});
   res.end(body);
 }
 const readJson = async req => {
@@ -463,6 +463,7 @@ const readJson = async req => {
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://127.0.0.1');
   try {
+    if (req.method === 'OPTIONS') { res.writeHead(204, {'access-control-allow-origin':'*','access-control-allow-methods':'GET,POST,OPTIONS','access-control-allow-headers':'content-type,range','access-control-max-age':'86400'}); return res.end(); }
     if (u.pathname === '/api/health') {
       let version = null;
       if (BIN) { const r = spawnSync(BIN, ['doctor'], {encoding: 'utf8', timeout: 15000});
@@ -560,8 +561,10 @@ const server = http.createServer(async (req, res) => {
     if (!file.startsWith(PUB) && !file.startsWith(RENDERS) && !file.startsWith(DOWNLOADS))
       return send(res, 403, '{"error":"terlarang"}');
     if (!fs.existsSync(file) || fs.statSync(file).isDirectory()) return send(res, 404, '{"error":"tidak ada"}');
-    res.writeHead(200, {'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache'});
+    res.writeHead(200, {'content-type': MIME[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache', 'access-control-allow-origin': '*'});
     fs.createReadStream(file).pipe(res);
   } catch (e) { send(res, 500, JSON.stringify({error: e.message})); }
 });
-server.listen(PORT, '127.0.0.1', () => console.log(`AsterVideo http://127.0.0.1:${PORT}/  bloodmotion=${BIN || 'TIDAK ADA'} tts=${TTS_DIR}`));
+const HOST = process.env.HOST || '127.0.0.1';
+if (HOST !== '127.0.0.1' && HOST !== 'localhost') console.log(`PERINGATAN: HOST=${HOST} — backend tanpa auth terbuka ke LAN. Hanya jaringan tepercaya.`);
+server.listen(PORT, HOST, () => console.log(`AsterVideo http://${HOST}:${PORT}/  bloodmotion=${BIN || 'TIDAK ADA'} tts=${TTS_DIR}`));

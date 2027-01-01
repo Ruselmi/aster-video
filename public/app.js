@@ -1,4 +1,10 @@
 'use strict';
+/* Backend: PWA dari server = relatif. APK file:// tidak punya origin server,
+   jadi alamat backend PC/LAN disimpan pengguna (tab Download). */
+const apiBase=()=>{const v=(localStorage.getItem('astervideo-backend')||'').trim().replace(/\/$/,'');
+  return v||(location.protocol==='file:'?'http://127.0.0.1:8799':'')};
+const api=u=>apiBase()+u;
+const apiUrl=u=>u&&u.startsWith('/')?api(u):u;
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const THEMES={ungu:'Ungu Nebula',koral:'Koral Pop',laut:'Laut Dalam',hitam:'Hitam Elegan',sunset:'Senja Emas'};
 const TRANSITIONS={fade:'Fade',slide:'Slide',zoom:'Zoom',whip:'Whip Pan',glitch:'Glitch',blur:'Blur',none:'Tanpa'};
@@ -99,7 +105,7 @@ $('#btn-chat-send').onclick=async()=>{
   $('#chat-prompt').value='';autoGrow();
   const wait=addMsg('<span class="typing">Membuat video</span>');
   try{
-    const r=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},
+    const r=await fetch(api('/api/chat'),{method:'POST',headers:{'content-type':'application/json'},
       body:JSON.stringify({prompt,...chatOpt,engine:aiEngine})});
     const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);
     proj={...DEFAULT,...j.project,quality:proj.quality||'720p'};curT=0;apply();
@@ -156,7 +162,7 @@ const PANELS={
    chips($('#f-cc-on'),[['1','CC Nyala'],['0','CC Mati']],proj.cc?'1':'0',k=>{proj.cc=k==='1';apply();openPanel('cc')});
    chips($('#f-ccstyle'),[['pop','Pop'],['karaoke','Karaoke kuning'],['neon','Neon'],['minimal','Minimal']],proj.ccStyle,k=>{proj.ccStyle=k;apply();openPanel('cc')});
    $('#f-cctext').oninput=e=>{proj.ccText=e.target.value;apply();draw()};draw();
-   $('#f-srt').onclick=async()=>{try{const j=await (await fetch('/api/captions',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:proj.ccText||proj.voiceText||(proj.title+'. '+proj.sub),duration:proj.duration})})).json();
+   $('#f-srt').onclick=async()=>{try{const j=await (await fetch(api('/api/captions'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:proj.ccText||proj.voiceText||(proj.title+'. '+proj.sub),duration:proj.duration})})).json();
      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([j.srt],{type:'text/plain'}));a.download='captions.srt';a.click()}catch{toast('Backend belum jalan')}}}},
  transisi:{title:'Transisi antar-scene',html:()=>`
    <div class="trans-grid">${Object.entries(TRANSITIONS).map(([k,v])=>`<button class="trans-card ${proj.transition===k?'on':''}" data-k="${k}"><span class="trans-demo tr-${k}"></span>${v}</button>`).join('')}</div>
@@ -220,20 +226,20 @@ async function renderInto(box,btn){
   box.innerHTML=`<div class="progress"><span style="width:4%"></span></div><p class="muted small">Mengirim proyek ${proj.quality} ke backend…</p>`;
   const bar=box.querySelector('.progress span'),st=box.querySelector('p');
   try{
-    const r=await fetch('/api/render',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(proj)});
+    const r=await fetch(api('/api/render'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(proj)});
     const job=await r.json();if(!r.ok)throw new Error(job.error||('HTTP '+r.status));
     for(let poll=0;;poll++){
       if(poll>900)throw new Error('Render terlalu lama (timeout 10 menit)');
       await new Promise(s=>setTimeout(s,700));
-      const jr=await fetch('/api/jobs/'+job.id);
+      const jr=await fetch(api('/api/jobs/'+job.id));
       const j=await jr.json();if(!jr.ok)throw new Error(j.error||('HTTP '+jr.status));
       bar.style.width=Math.max(4,j.progress||0)+'%';
       st.textContent=j.status==='done'?'Selesai.':j.status==='error'?'Gagal: '+j.error:`Merender ${j.width||''}×${j.height||''}… ${Math.round(j.progress||0)}% ${j.message||''}`;
       if(j.status==='done'){
-        box.innerHTML=`<video class="result" controls playsinline src="${j.url}"></video>
+        box.innerHTML=`<video class="result" controls playsinline src="${apiUrl(j.url)}"></video>
           <p class="muted small">${j.width}×${j.height} · ${(j.bytes/1024).toFixed(0)} KB · transisi ${TRANSITIONS[proj.transition]} · CC ${proj.cc?'burn-in':'mati'}</p>
-          <div class="row"><a class="btn primary" href="${j.url}" download style="text-decoration:none">Unduh MP4</a>
-          <a class="btn" href="${j.srtUrl}" download style="text-decoration:none">Unduh SRT</a></div>`;
+          <div class="row"><a class="btn primary" href="${apiUrl(j.url)}" download style="text-decoration:none">Unduh MP4</a>
+          <a class="btn" href="${apiUrl(j.srtUrl)}" download style="text-decoration:none">Unduh SRT</a></div>`;
         toast('Ekspor selesai');break}
       if(j.status==='error')throw new Error(j.error);
     }
@@ -245,17 +251,17 @@ const mb=b=>b==null?'—':(b/1048576).toFixed(1)+' MB';
 async function loadDownloads(){
   const el=$('#download-list');el.innerHTML='<div class="skeleton" aria-label="Memuat katalog"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>';
   try{
-    const j=await (await fetch('/api/downloads')).json();
+    const j=await (await fetch(api('/api/downloads'))).json();
     el.innerHTML=j.packs.map(p=>`<div class="card"><strong>${esc(p.name)}</strong>
       <small>${esc(p.note)}</small><small>Lisensi: ${esc(p.license)}${p.rawBytes?` · sumber ${mb(p.rawBytes)}`:''}${p.zipBytes?` · .zip ${mb(p.zipBytes)}`:''}</small>
-      <div class="row">${p.zipUrl?`<a class="btn primary" href="${p.zipUrl}" download style="text-decoration:none">Unduh .zip</a>`:''}
+      <div class="row">${p.zipUrl?`<a class="btn primary" href="${apiUrl(p.zipUrl)}" download style="text-decoration:none">Unduh .zip</a>`:''}
       ${p.sumberAda&&!p.zipUrl?`<button class="btn primary" data-pack="${p.id}">Buat .zip zstd ekstrem</button>`:''}
       ${p.url?`<a class="btn" href="${p.url}" target="_blank" rel="noopener" style="text-decoration:none">Sumber resmi</a>`:''}
       ${!p.sumberAda&&!p.url?'<small class="muted">Model belum ada di mesin ini</small>':''}</div>
       <small class="muted" id="pack-${p.id}"></small></div>`).join('');
     el.querySelectorAll('[data-pack]').forEach(b=>b.onclick=async()=>{
       b.disabled=true;b.textContent='Mengompres zstd -19…';
-      try{const r=await fetch('/api/downloads/pack',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:b.dataset.pack})});
+      try{const r=await fetch(api('/api/downloads/pack'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:b.dataset.pack})});
         const j=await r.json();if(!r.ok)throw new Error(j.error);
         document.querySelector('#pack-'+b.dataset.pack).textContent=`Selesai: ${mb(j.rawBytes)} → .zip ${mb(j.zipBytes)} · SHA-256 ${j.sha256.slice(0,16)}…`;
         loadDownloads();
@@ -271,7 +277,7 @@ function renderVoiceOpts(){
   chips($('#voice-name'),VOICES[voiceOpt.engine],voiceOpt.voice,k=>{voiceOpt.voice=k;renderVoiceOpts()});
 }
 async function loadVoiceStatus(){
-  try{const j=await (await fetch('/api/voice/status')).json();
+  try{const j=await (await fetch(api('/api/voice/status'))).json();
     $('#voice-status').textContent=j.terpasang
       ?Object.values(j.engines).map(e=>`${e.label}: ${e.model?'model ada':'model belum ada'}`).join(' · ')
       :'AsterTTS belum terpasang di samping AsterVideo (set ASTER_TTS_DIR).';
@@ -282,10 +288,10 @@ $('#btn-voice-gen').onclick=async e=>{
   const text=$('#voice-text').value.trim();if(!text)return toast('Tulis teks narasi dulu');
   e.target.disabled=true;$('#voice-result').innerHTML='<p class="muted small">Membuat suara…</p>';
   try{
-    const r=await fetch('/api/voice',{method:'POST',headers:{'content-type':'application/json'},
+    const r=await fetch(api('/api/voice'),{method:'POST',headers:{'content-type':'application/json'},
       body:JSON.stringify({text,engine:voiceOpt.engine,voice:voiceOpt.voice||undefined,speed:+$('#voice-speed').value})});
     const j=await r.json();if(!r.ok)throw new Error(j.error);
-    $('#voice-result').innerHTML=`<audio controls src="${j.url}" style="width:100%"></audio>
+    $('#voice-result').innerHTML=`<audio controls src="${apiUrl(j.url)}" style="width:100%"></audio>
       <p class="muted small">${j.engine_used} · ${j.duration_s} detik · dibuat ${j.gen_time_s} detik · CC ${j.captions.length} baris</p>
       <div class="cc-list">${j.captions.map(c=>`<div><span>${c.start.toFixed(1)}–${c.end.toFixed(1)}s</span>${esc(c.text)}</div>`).join('')}</div>`;
   }catch(err){$('#voice-result').innerHTML='<p class="muted small">Gagal: '+esc(err.message)+'</p>'}
@@ -297,7 +303,7 @@ $('#btn-voice-use').onclick=()=>{proj.voiceText=$('#voice-text').value.trim();pr
 async function loadAi(){
   const el=$('#ai-list');el.innerHTML='<div class="skeleton" aria-label="Memeriksa mesin AI"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>';
   try{
-    const j=await (await fetch('/api/ai/status')).json();
+    const j=await (await fetch(api('/api/ai/status'))).json();
     el.innerHTML=j.engines.map(e=>`<div class="card ${aiEngine===e.id?'sel':''}"><strong>${esc(e.name)}</strong>
       <small>${esc(e.note)}</small><small>Status: ${esc(e.status)} · Lisensi: ${esc(e.license)}</small>
       <div class="row"><button class="btn ${aiEngine===e.id?'primary':''}" data-ai="${e.id}">${aiEngine===e.id?'Terpilih':'Pilih mesin ini'}</button>
@@ -349,7 +355,7 @@ $$('#seed-row .seed').forEach(b=>b.onclick=()=>{
 });
 $('#fab-create').onclick=()=>{show('chat');const p=$('#chat-prompt');if(p)p.focus()};
 let healthCache=null;
-fetch('/api/health').then(r=>r.json()).then(h=>{healthCache=h;
+fetch(api('/api/health')).then(r=>r.json()).then(h=>{healthCache=h;
   $('#engine-note').textContent='AsterVideo AI · '+(h.bloodmotion?`Bloodmotion ${h.version}`:'backend tanpa Bloodmotion');
   paintToolStatus();
 }).catch(()=>{$('#engine-note').textContent='AsterVideo AI · offline'});
@@ -412,7 +418,7 @@ function paintToolStatus(){
   });
 }
 async function loadToolStatus(){
-  try{healthCache=await (await fetch('/api/health')).json();paintToolStatus()}
+  try{healthCache=await (await fetch(api('/api/health'))).json();paintToolStatus()}
   catch{$$('[data-tool-status]').forEach(el=>el.textContent='backend belum jalan — status tidak diketahui')}
 }
 
@@ -446,19 +452,19 @@ function renderFfOps(){
 }
 renderFfOps();
 async function loadFfmpegStatus(){
-  try{const j=await (await fetch('/api/ffmpeg/status')).json();
+  try{const j=await (await fetch(api('/api/ffmpeg/status'))).json();
     $('#ffmpeg-status').textContent=j.ffmpeg?('✓ '+j.version):'FFmpeg belum terpasang — buka tab Download.';
   }catch{$('#ffmpeg-status').textContent='Backend belum jalan — alat FFmpeg butuh backend lokal.'}
 }
 async function ffUpload(file){
-  const r=await fetch('/api/ffmpeg/upload?name='+encodeURIComponent(file.name),
+  const r=await fetch(api('/api/ffmpeg/upload?name='+encodeURIComponent(file.name)),
     {method:'POST',body:file});
   const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j;
 }
 $('#ff-input').addEventListener('change',e=>{if(!e.target.files[0])ffFile=null});
 $('#ff-input2').addEventListener('change',e=>{if(!e.target.files[0])ffFile2=null});
 $('#ff-use-example').onclick=async()=>{
-  try{const j=await (await fetch('/api/ffmpeg/example',{method:'POST'})).json();
+  try{const j=await (await fetch(api('/api/ffmpeg/example'),{method:'POST'})).json();
     if(j.error)throw new Error(j.error);
     ffFile=j.file;ffFile2=null;$('#ff-input').value='';$('#ff-input2').value='';toast(`Contoh siap: ${j.duration.toFixed(1)} detik`);
   }catch(e){toast('Gagal: '+e.message)}
@@ -473,7 +479,7 @@ $('#ff-run').onclick=async e=>{
     if(!ffFile)throw new Error('Pilih file video utama atau pakai contoh bawaan');
     const params={};
     $$('[data-ffp]').forEach(i=>params[i.dataset.ffp]=i.type==='number'?+i.value:i.value);
-    const r=await fetch('/api/ffmpeg',{method:'POST',headers:{'content-type':'application/json'},
+    const r=await fetch(api('/api/ffmpeg'),{method:'POST',headers:{'content-type':'application/json'},
       body:JSON.stringify({op:ffOp,input:ffFile,input2:ffFile2,params})});
     const job=await r.json();if(!r.ok)throw new Error(job.error||r.status);
     box.innerHTML=`<div class="progress"><span style="width:4%"></span></div><p class="muted small">FFmpeg ${ffOp}…</p>`;
@@ -481,15 +487,15 @@ $('#ff-run').onclick=async e=>{
     for(let poll=0;;poll++){
       if(poll>1000)throw new Error('FFmpeg terlalu lama (timeout 10 menit)');
       await new Promise(s=>setTimeout(s,600));
-      const jr=await fetch('/api/jobs/'+job.id);
+      const jr=await fetch(api('/api/jobs/'+job.id));
       const j=await jr.json();if(!jr.ok)throw new Error(j.error||('HTTP '+jr.status));
       bar.style.width=Math.max(4,j.progress||0)+'%';
       if(j.status==='done'){
-        const media=j.url.endsWith('.mp3')?`<audio controls src="${j.url}" style="width:100%"></audio>`
-          :/\.(gif|jpg)$/.test(j.url)?`<img src="${j.url}" style="width:100%;border-radius:14px" alt="Hasil FFmpeg">`
-          :`<video class="result" controls playsinline src="${j.url}"></video>`;
+        const media=apiUrl(j.url).endsWith('.mp3')?`<audio controls src="${apiUrl(j.url)}" style="width:100%"></audio>`
+          :/\.(gif|jpg)$/.test(j.url)?`<img src="${apiUrl(j.url)}" style="width:100%;border-radius:14px" alt="Hasil FFmpeg">`
+          :`<video class="result" controls playsinline src="${apiUrl(j.url)}"></video>`;
         box.innerHTML=`${media}<p class="muted small">Selesai: ${j.op} · ${(j.bytes/1024).toFixed(0)} KB${j.duration?` · ${j.duration.toFixed(1)} detik`:''}</p>
-          <a class="btn primary" href="${j.url}" download style="text-decoration:none">Unduh hasil</a>`;
+          <a class="btn primary" href="${apiUrl(j.url)}" download style="text-decoration:none">Unduh hasil</a>`;
         toast('FFmpeg selesai');break}
       if(j.status==='error')throw new Error(j.error);
       st.textContent=`FFmpeg ${ffOp}… ${Math.round(j.progress||0)}%`;
@@ -547,3 +553,15 @@ $('#export-dialog').addEventListener('click',e=>{
 $('#export-render').onclick=e=>renderInto($('#export-result'),e.target);
 
 if(new URLSearchParams(location.search).get('dialog')==='export')openExportDialog();
+
+/* ===== Alamat backend (APK -> PC/LAN) ===== */
+{const inp=$('#backend-url'),btn=$('#backend-save'),st=$('#backend-status');
+ if(inp){inp.value=localStorage.getItem('astervideo-backend')||'';
+  const cek=async()=>{try{const h=await (await fetch(api('/api/health'))).json();
+    st.textContent='✓ Terhubung: backend '+h.backend+' · Bloodmotion '+(h.bloodmotion?h.version:'belum ada')+' · FFmpeg '+(h.ffmpeg?'ada':'belum ada');
+  }catch{st.textContent='Belum terhubung ke '+(apiBase()||location.origin)+' — jalankan backend di PC: HOST=0.0.0.0 ./start-all.sh (LAN tepercaya saja, tanpa auth).'}};
+  btn.onclick=()=>{const v=inp.value.trim().replace(/\/$/,'');
+    if(v&&!/^https?:\/\//.test(v)){toast('Alamat harus mulai http://');return}
+    if(v)localStorage.setItem('astervideo-backend',v);else localStorage.removeItem('astervideo-backend');
+    toast('Alamat backend disimpan');cek()};
+  cek();}}
