@@ -27,7 +27,7 @@ function fmt(s){return '0:'+String(Math.floor(s)).padStart(2,'0')}
 function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function show(view){$$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));location.hash=view;
   if(view==='editor')requestAnimationFrame(()=>setTime(curT));
-  if(view==='download')loadDownloads();if(view==='ai')loadAi();if(view==='voice')loadVoiceStatus()}
+  if(view==='download'){loadDownloads();loadToolStatus()}if(view==='ai')loadAi();if(view==='voice')loadVoiceStatus();if(view==='ffmpeg')loadFfmpegStatus();closeSidebar()}
 $$('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go));
 function chips(el,items,val,cb){el.innerHTML=items.map(([k,v])=>`<button class="chip ${String(val)===String(k)?'on':''}" data-k="${k}">${v}</button>`).join('');
   el.querySelectorAll('.chip').forEach(b=>b.onclick=()=>cb(b.dataset.k))}
@@ -84,8 +84,10 @@ function renderChatOpts(){
 function addMsg(html,cls='bot'){const d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;$('#chat-log').appendChild(d);d.scrollIntoView({behavior:'smooth',block:'end'});return d}
 $('#btn-chat-send').onclick=async()=>{
   const prompt=$('#chat-prompt').value.trim();if(!prompt)return toast('Tulis prompt dulu');
-  addMsg(esc(prompt),'user');
-  const wait=addMsg('Membuat video…');
+  addMsg(esc(prompt),'user');saveHistory(prompt);
+  const greet=$('#chat-greet');if(greet)greet.hidden=true;
+  $('#chat-prompt').value='';autoGrow();
+  const wait=addMsg('<span class="typing">Membuat video</span>');
   try{
     const r=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},
       body:JSON.stringify({prompt,...chatOpt,engine:aiEngine})});
@@ -95,12 +97,15 @@ $('#btn-chat-send').onclick=async()=>{
       <div class="rc-badge">${esc(proj.badge)}</div><div class="rc-sticker">${STICKERS[proj.sticker]||''}</div>
       <strong>${esc(proj.title)}</strong><small>${esc(proj.sub)}</small>
       <small>${proj.ratio} · ${proj.duration} dtk · transisi ${TRANSITIONS[proj.transition]} · CC nyala</small></div>
-      <p class="muted small">${esc(j.note)}</p>
+      <p class="muted small typing" data-note="${esc(j.note)}"></p>
       <div class="row"><button class="btn primary" id="chat-export">Export</button>
       <button class="btn" id="chat-edit">Edit di Editor</button></div>
       <div class="chips" id="chat-quality"></div><div id="chat-result"></div>`;
-    chips(wait.querySelector('#chat-quality'),[['720p','720p'],['1080p','1080p'],['2k','2K'],['4k','4K']],proj.quality,k=>{proj.quality=k;apply();
-      chips(wait.querySelector('#chat-quality'),[['720p','720p'],['1080p','1080p'],['2k','2K'],['4k','4K']],proj.quality,arguments.callee)});
+    const drawQuality=()=>chips(wait.querySelector('#chat-quality'),
+      [['720p','720p'],['1080p','1080p'],['2k','2K'],['4k','4K']],proj.quality,
+      k=>{proj.quality=k;save();drawQuality()});
+    drawQuality();
+    typeNote(wait.querySelector('[data-note]'));
     wait.querySelector('#chat-edit').onclick=()=>show('editor');
     wait.querySelector('#chat-export').onclick=()=>renderInto(wait.querySelector('#chat-result'),wait.querySelector('#chat-export'));
   }catch(e){wait.innerHTML='Gagal: '+esc(e.message)+' — backend lokal belum jalan, editor tetap bisa dipakai.';
@@ -291,9 +296,148 @@ async function loadAi(){
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;$('#btn-install').hidden=false});
 $('#btn-install').onclick=async()=>{if(installEvt){installEvt.prompt();await installEvt.userChoice;$('#btn-install').hidden=true}};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
-fetch('/api/health').then(r=>r.json()).then(h=>{
-  $('#engine-note').textContent=h.bloodmotion?`Bloodmotion ${h.version} siap · export 720p–4K`:'Backend jalan, Bloodmotion belum ditemukan';
-}).catch(()=>{$('#engine-note').textContent='Offline: editor bisa dipakai, ekspor butuh backend'});
+let healthCache=null;
+fetch('/api/health').then(r=>r.json()).then(h=>{healthCache=h;
+  $('#engine-note').textContent='AsterVideo AI · '+(h.bloodmotion?`Bloodmotion ${h.version}`:'backend tanpa Bloodmotion');
+  paintToolStatus();
+}).catch(()=>{$('#engine-note').textContent='AsterVideo AI · offline'});
 renderChatOpts();renderVoiceOpts();apply();renderProjects();
 const start=(location.hash||'#chat').slice(1);
-if(['chat','editor','download','voice','ai'].includes(start))show(start);
+if(['chat','editor','download','voice','ai','ffmpeg'].includes(start))show(start);
+
+/* ===== Chat ala ChatGPT: sidebar, riwayat, saran, streaming ===== */
+function openSidebar(){$('#sidebar').classList.add('open');$('#side-overlay').hidden=false;renderHistory()}
+function closeSidebar(){const sb=$('#sidebar');if(sb)sb.classList.remove('open');const ov=$('#side-overlay');if(ov)ov.hidden=true}
+$('#btn-sidebar').onclick=openSidebar;
+$('#btn-side-close').onclick=closeSidebar;
+$('#side-overlay').onclick=closeSidebar;
+function newChat(){$('#chat-log').innerHTML='';const g=$('#chat-greet');if(g)g.hidden=false;
+  $('#chat-prompt').value='';closeSidebar();show('chat');$('#chat-prompt').focus()}
+$('#btn-new-chat').onclick=newChat;
+$('#btn-new-chat2').onclick=newChat;
+function historyList(){try{return JSON.parse(localStorage.getItem('astervideo-history'))||[]}catch{return[]}}
+function saveHistory(prompt){
+  const list=[prompt,...historyList().filter(x=>x!==prompt)].slice(0,30);
+  localStorage.setItem('astervideo-history',JSON.stringify(list));renderHistory();
+}
+function renderHistory(){
+  const el=$('#chat-history');if(!el)return;
+  const list=historyList();
+  el.innerHTML=list.length?list.map(h=>`<button class="hist-item">${esc(h)}</button>`).join('')
+    :'<p class="muted small">Belum ada riwayat chat.</p>';
+  el.querySelectorAll('.hist-item').forEach(b=>b.onclick=()=>{
+    $('#chat-prompt').value=b.textContent;closeSidebar();show('chat');autoGrow()});
+}
+const SUGGESTIONS=[
+  'Promo RushTune musik kencang teks besar ungu',
+  'Quotes motivasi hitam elegan CC karaoke',
+  'Info produk baru biru laut transisi slide',
+  'Lirik musik senja emas untuk status WA'];
+$('#suggestions').innerHTML=SUGGESTIONS.map(t=>`<button class="sugg">${esc(t)}</button>`).join('');
+$$('.sugg').forEach(b=>b.onclick=()=>{$('#chat-prompt').value=b.textContent;$('#btn-chat-send').click()});
+function autoGrow(){const t=$('#chat-prompt');t.style.height='auto';t.style.height=Math.min(120,t.scrollHeight)+'px'}
+$('#chat-prompt').addEventListener('input',autoGrow);
+$('#chat-prompt').addEventListener('keydown',e=>{
+  if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();$('#btn-chat-send').click()}});
+$('#btn-opts').onclick=()=>{const o=$('#chat-opts');o.hidden=!o.hidden};
+function typeNote(el){
+  if(!el)return;const text=el.dataset.note||'';let i=0;
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(reduced){el.textContent=text;el.classList.remove('typing');return}
+  const iv=setInterval(()=>{el.textContent=text.slice(0,++i);
+    if(i>=text.length){clearInterval(iv);el.classList.remove('typing')}},14);
+}
+renderHistory();
+
+/* ===== Status alat di Download (asli dari backend) ===== */
+function paintToolStatus(){
+  if(!healthCache)return;
+  const map={opencode:healthCache.opencode,capy:healthCache.capy,
+    bloodmotion:healthCache.bloodmotion,ffmpeg:healthCache.ffmpeg};
+  $$('[data-tool-status]').forEach(el=>{
+    const ok=map[el.dataset.toolStatus];
+    el.textContent=ok?'✓ terpasang di mesin ini':'belum terpasang — unduh resmi';
+  });
+}
+async function loadToolStatus(){
+  try{healthCache=await (await fetch('/api/health')).json();paintToolStatus()}
+  catch{$$('[data-tool-status]').forEach(el=>el.textContent='backend belum jalan — status tidak diketahui')}
+}
+
+/* ===== Alat FFmpeg ===== */
+const FF_OPS=[
+  ['trim','Potong','trim'],['concat','Gabung','2 video'],['compress','Kompres','CRF'],
+  ['resize','Resolusi','fps/bitrate'],['extract-audio','Ekstrak Audio','MP3'],
+  ['add-music','Tambah Musik','file ke-2'],['watermark','Watermark','teks'],
+  ['gif','Buat GIF','animasi'],['thumbnail','Thumbnail','JPG'],
+  ['subtitle','Subtitle','burn-in CC'],['normalize','Normalisasi','audio'],
+  ['speed','Kecepatan','0.25–4×']];
+const FF_PARAMS={
+  trim:[['start','Mulai (detik)','number',0],['duration','Durasi (detik)','number',5]],
+  concat:[],compress:[['crf','CRF 0–51 (kecil=jernih)','number',28]],
+  resize:[['width','Lebar px','number',720],['height','Tinggi px','number',1280],['fps','FPS','number',30],['bitrate','Bitrate kbps','number',2000]],
+  'extract-audio':[['bitrate','Bitrate MP3 kbps','number',192]],
+  'add-music':[['volume','Volume musik 0–2','number',0.5]],
+  watermark:[['text','Teks watermark','text','AsterVideo'],['size','Ukuran font','number',36]],
+  gif:[['fps','FPS GIF','number',12],['width','Lebar px','number',480]],
+  thumbnail:[['at','Detik ke-','number',1]],
+  subtitle:[['text','Teks caption','text','Halo ini caption AsterVideo'],['duration','Durasi caption (detik)','number',6]],
+  normalize:[],speed:[['speed','Kecepatan ×','number',1.5]]};
+let ffOp='trim',ffFile=null,ffFile2=null;
+function renderFfOps(){
+  $('#ff-ops').innerHTML=FF_OPS.map(([k,v,d])=>
+    `<button class="ff-op ${ffOp===k?'on':''}" data-op="${k}">${v}<small>${d}</small></button>`).join('');
+  $$('.ff-op').forEach(b=>b.onclick=()=>{ffOp=b.dataset.op;renderFfOps()});
+  $('#ff-params').innerHTML=(FF_PARAMS[ffOp]||[]).map(([k,label,type,val])=>
+    `<div class="field"><label>${label}</label><input data-ffp="${k}" type="${type}" value="${val}" ${type==='number'?'step="any"':''}></div>`).join('')
+    ||'<p class="muted small">Tanpa parameter tambahan.</p>';
+}
+renderFfOps();
+async function loadFfmpegStatus(){
+  try{const j=await (await fetch('/api/ffmpeg/status')).json();
+    $('#ffmpeg-status').textContent=j.ffmpeg?('✓ '+j.version):'FFmpeg belum terpasang — buka tab Download.';
+  }catch{$('#ffmpeg-status').textContent='Backend belum jalan — alat FFmpeg butuh backend lokal.'}
+}
+async function ffUpload(file){
+  const r=await fetch('/api/ffmpeg/upload?name='+encodeURIComponent(file.name),
+    {method:'POST',body:file});
+  const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);return j;
+}
+$('#ff-use-example').onclick=async()=>{
+  try{const j=await (await fetch('/api/ffmpeg/example',{method:'POST'})).json();
+    if(j.error)throw new Error(j.error);
+    ffFile=j.file;toast(`Contoh siap: ${j.duration.toFixed(1)} detik`);
+  }catch(e){toast('Gagal: '+e.message)}
+};
+$('#ff-run').onclick=async e=>{
+  const box=$('#ff-result');e.target.disabled=true;
+  box.innerHTML='<p class="muted small">Mengunggah file…</p>';
+  try{
+    const f1=$('#ff-input').files[0],f2=$('#ff-input2').files[0];
+    if(f1)ffFile=(await ffUpload(f1)).file;
+    if(f2)ffFile2=(await ffUpload(f2)).file;
+    if(!ffFile)throw new Error('Pilih file video utama atau pakai contoh bawaan');
+    const params={};
+    $$('[data-ffp]').forEach(i=>params[i.dataset.ffp]=i.type==='number'?+i.value:i.value);
+    const r=await fetch('/api/ffmpeg',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({op:ffOp,input:ffFile,input2:ffFile2,params})});
+    const job=await r.json();if(!r.ok)throw new Error(job.error||r.status);
+    box.innerHTML=`<div class="progress"><span style="width:4%"></span></div><p class="muted small">FFmpeg ${ffOp}…</p>`;
+    const bar=box.querySelector('.progress span'),st=box.querySelector('p');
+    for(;;){
+      await new Promise(s=>setTimeout(s,600));
+      const j=await (await fetch('/api/jobs/'+job.id)).json();
+      bar.style.width=Math.max(4,j.progress||0)+'%';
+      if(j.status==='done'){
+        const media=j.url.endsWith('.mp3')?`<audio controls src="${j.url}" style="width:100%"></audio>`
+          :/\.(gif|jpg)$/.test(j.url)?`<img src="${j.url}" style="width:100%;border-radius:14px" alt="Hasil FFmpeg">`
+          :`<video class="result" controls playsinline src="${j.url}"></video>`;
+        box.innerHTML=`${media}<p class="muted small">Selesai: ${j.op} · ${(j.bytes/1024).toFixed(0)} KB${j.duration?` · ${j.duration.toFixed(1)} detik`:''}</p>
+          <a class="btn primary" href="${j.url}" download style="text-decoration:none">Unduh hasil</a>`;
+        toast('FFmpeg selesai');break}
+      if(j.status==='error')throw new Error(j.error);
+      st.textContent=`FFmpeg ${ffOp}… ${Math.round(j.progress||0)}%`;
+    }
+  }catch(err){box.innerHTML='<p class="muted small">Gagal: '+esc(err.message)+'</p>'}
+  e.target.disabled=false;
+};

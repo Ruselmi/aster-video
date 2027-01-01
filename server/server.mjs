@@ -344,10 +344,113 @@ function chatGenerate({prompt = '', ratio = '9:16', duration = 6, style = 'ungu'
       : `Mesin ${engine} dipilih di UI; hasil ini dari generator lokal sampai CLI/API mesin itu terhubung — impor HTML/GSAP agent di Editor untuk hasil penuh.`};
 }
 
+
+// ---------- Alat FFmpeg (sistem, LGPL terpisah) ----------
+const UPLOADS = path.join(RENDERS, 'uploads');
+fs.mkdirSync(UPLOADS, {recursive: true});
+const ffprobeDur = f => {
+  const r = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration',
+    '-of', 'csv=p=0', f], {encoding: 'utf8'});
+  return parseFloat(r.stdout) || 0;
+};
+const safeUpload = name => {
+  const base = path.basename(String(name || ''));
+  const f = path.join(UPLOADS, base);
+  return base && fs.existsSync(f) ? f : null;
+};
+const num = (v, d, lo, hi) => Math.min(hi, Math.max(lo, +v || d));
+function ffmpegArgs(op, inp, inp2, pr, out, dir) {
+  const vf = [], af = [];
+  switch (op) {
+    case 'trim': return ['-ss', String(num(pr.start, 0, 0, 36000)), '-i', inp,
+      '-t', String(num(pr.duration, 5, 0.1, 36000)), '-c', 'copy', out];
+    case 'concat': return ['-i', inp, '-i', inp2, '-filter_complex',
+      '[0:v][0:a][1:v][1:a]concat=n=2:v=1:a=1[v][a]', '-map', '[v]', '-map', '[a]', out];
+    case 'compress': return ['-i', inp, '-c:v', 'libx264', '-crf', String(num(pr.crf, 28, 0, 51)),
+      '-preset', 'medium', '-c:a', 'aac', '-b:a', '96k', out];
+    case 'resize': {
+      const w = Math.round(num(pr.width, 720, 16, 7680) / 2) * 2;
+      const h = Math.round(num(pr.height, 1280, 16, 7680) / 2) * 2;
+      const args = ['-i', inp, '-vf', `scale=${w}:${h}`];
+      if (pr.fps) args.push('-r', String(num(pr.fps, 30, 1, 240)));
+      if (pr.bitrate) args.push('-b:v', `${num(pr.bitrate, 2000, 50, 100000)}k`);
+      return [...args, '-c:a', 'copy', out];
+    }
+    case 'extract-audio': return ['-i', inp, '-vn', '-c:a', 'libmp3lame',
+      '-b:a', `${num(pr.bitrate, 192, 32, 320)}k`, out];
+    case 'add-music': return ['-i', inp, '-i', inp2, '-filter_complex',
+      `[1:a]volume=${num(pr.volume, 0.5, 0, 2)}[m];[0:a][m]amix=inputs=2:duration=first[a]`,
+      '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-shortest', out];
+    case 'watermark': {
+      const text = String(pr.text || 'AsterVideo').replace(/[':\\]/g, ' ').slice(0, 60);
+      return ['-i', inp, '-vf',
+        `drawtext=text='${text}':fontsize=${num(pr.size, 36, 10, 200)}:fontcolor=white@0.85:x=w-tw-24:y=h-th-24:shadowcolor=black@0.6:shadowx=2:shadowy=2`,
+        '-c:a', 'copy', out];
+    }
+    case 'gif': return ['-i', inp, '-vf',
+      `fps=${num(pr.fps, 12, 1, 30)},scale=${Math.round(num(pr.width, 480, 64, 1920))}:-1:flags=lanczos,split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse`,
+      '-loop', '0', out];
+    case 'thumbnail': return ['-ss', String(num(pr.at, 1, 0, 36000)), '-i', inp,
+      '-frames:v', '1', '-q:v', '2', out];
+    case 'subtitle': {
+      const caps = makeCaptions(pr.text || 'Caption AsterVideo', num(pr.duration, 6, 1, 3600));
+      const srt = path.join(dir, 'burn.srt');
+      fs.writeFileSync(srt, toSrt(caps));
+      return ['-i', inp, '-vf', `subtitles=${srt.replace(/\\/g, '/').replace(/:/g, '\\:')}:force_style='FontSize=22,PrimaryColour=&Hffffff,Outline=2'`,
+        '-c:a', 'copy', out];
+    }
+    case 'normalize': return ['-i', inp, '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11',
+      '-c:v', 'copy', out];
+    case 'speed': {
+      const sp = num(pr.speed, 1.5, 0.25, 4);
+      let tempo = sp, chain = [];
+      while (tempo > 2) { chain.push('atempo=2'); tempo /= 2; }
+      while (tempo < 0.5) { chain.push('atempo=0.5'); tempo /= 0.5; }
+      chain.push(`atempo=${tempo}`);
+      return ['-i', inp, '-filter_complex',
+        `[0:v]setpts=${(1 / sp).toFixed(4)}*PTS[v];[0:a]${chain.join(',')}[a]`,
+        '-map', '[v]', '-map', '[a]', out];
+    }
+    default: throw new Error('Operasi FFmpeg tidak dikenal: ' + op);
+  }
+}
+const FF_EXT = {'extract-audio': 'mp3', gif: 'gif', thumbnail: 'jpg'};
+async function ffmpegJob(job, {op, input, input2, params = {}}) {
+  if (!which('ffmpeg')) throw new Error('FFmpeg belum terpasang — lihat tab Download');
+  const inp = safeUpload(input);
+  if (!inp) throw new Error('File utama belum diunggah');
+  const need2 = ['concat', 'add-music'].includes(op);
+  const inp2 = input2 ? safeUpload(input2) : null;
+  if (need2 && !inp2) throw new Error('Operasi ini butuh file kedua');
+  const dir = path.join(RENDERS, job.id);
+  fs.mkdirSync(dir, {recursive: true});
+  const ext = FF_EXT[op] || 'mp4';
+  const out = path.join(dir, `hasil-${op}.${ext}`);
+  const args = ['-y', '-progress', 'pipe:1', '-nostats', ...ffmpegArgs(op, inp, inp2, params, out, dir)];
+  const totalUs = ffprobeDur(inp) * 1e6;
+  job.op = op; job.message = `FFmpeg ${op}…`;
+  await new Promise((resolve, reject) => {
+    const child = spawn('ffmpeg', args, {cwd: dir});
+    let err = '';
+    child.stdout.on('data', d => {
+      const m = [...d.toString().matchAll(/out_time_us=(\d+)/g)].pop();
+      if (m && totalUs > 0) job.progress = Math.min(97, +m[1] / totalUs * 100);
+    });
+    child.stderr.on('data', d => err = (err + d).slice(-3000));
+    child.on('error', reject);
+    child.on('close', code => code === 0 && fs.existsSync(out) ? resolve()
+      : reject(new Error(`FFmpeg keluar kode ${code}: ${err.slice(-500)}`)));
+  });
+  job.progress = 100; job.status = 'done';
+  job.url = `/renders/${job.id}/hasil-${op}.${ext}`;
+  job.bytes = fs.statSync(out).size;
+  job.duration = ffprobeDur(out);
+}
+
 // ---------- HTTP ----------
 const MIME = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript',
   '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.mp4': 'video/mp4',
-  '.json': 'application/json', '.srt': 'text/plain; charset=utf-8', '.wav': 'audio/wav', '.zip': 'application/zip'};
+  '.json': 'application/json', '.srt': 'text/plain; charset=utf-8', '.wav': 'audio/wav', '.zip': 'application/zip', '.mp3': 'audio/mpeg', '.gif': 'image/gif', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webm': 'video/webm', '.mov': 'video/quicktime'};
 function send(res, code, body, type = 'application/json') {
   res.writeHead(code, {'content-type': type, 'cache-control': 'no-cache'});
   res.end(body);
@@ -365,7 +468,7 @@ const server = http.createServer(async (req, res) => {
       if (BIN) { const r = spawnSync(BIN, ['doctor'], {encoding: 'utf8', timeout: 15000});
         version = (r.stdout.match(/bloodmotion ([\d.]+)/) || [])[1] || 'terpasang'; }
       return send(res, 200, JSON.stringify({ok: true, bloodmotion: !!BIN, version,
-        ffmpeg: which('ffmpeg'), voice: voiceStatus(),
+        ffmpeg: which('ffmpeg'), opencode: which('opencode'), capy: which('capy') || which('dock'), voice: voiceStatus(),
         resolutions: RES, transitions: TRANSITIONS}));
     }
     if (u.pathname === '/api/chat' && req.method === 'POST')
@@ -403,6 +506,39 @@ const server = http.createServer(async (req, res) => {
       if (!pack) return send(res, 404, '{"error":"paket tidak ada"}');
       if (!pack.src) return send(res, 400, JSON.stringify({error: 'Model ini diunduh dari sumber resmi (lisensi/gated), tidak dipaketkan di sini.', url: pack.url}));
       return send(res, 200, JSON.stringify(await makePack(pack)));
+    }
+
+    if (u.pathname === '/api/ffmpeg/status')
+      return send(res, 200, JSON.stringify({ffmpeg: which('ffmpeg'),
+        version: which('ffmpeg') ? (spawnSync('ffmpeg', ['-version'], {encoding: 'utf8'}).stdout.split('\n')[0]) : null,
+        ops: ['trim','concat','compress','resize','extract-audio','add-music','watermark','gif','thumbnail','subtitle','normalize','speed']}));
+    if (u.pathname === '/api/ffmpeg/upload' && req.method === 'POST') {
+      const name = path.basename(u.searchParams.get('name') || 'file.mp4').replace(/[^\w.\- ]/g, '_');
+      const dest = path.join(UPLOADS, Date.now().toString(36) + '-' + name);
+      let bytes = 0;
+      await new Promise((resolve, reject) => {
+        const ws = fs.createWriteStream(dest);
+        req.on('data', c => { bytes += c.length; if (bytes > 500_000_000) { ws.destroy(); reject(new Error('File maks 500 MB')); } });
+        req.pipe(ws); ws.on('finish', resolve); ws.on('error', reject); req.on('error', reject);
+      });
+      return send(res, 200, JSON.stringify({file: path.basename(dest), bytes, duration: ffprobeDur(dest)}));
+    }
+    if (u.pathname === '/api/ffmpeg/example' && req.method === 'POST') {
+      const src = path.join(ROOT, 'examples/contoh-cc-transisi-voice.mp4');
+      const alt = path.join(ROOT, 'examples/contoh-astervideo.mp4');
+      const from = fs.existsSync(src) ? src : alt;
+      if (!fs.existsSync(from)) return send(res, 404, '{"error":"contoh tidak ada di paket ini"}');
+      const dest = path.join(UPLOADS, 'contoh-bawaan.mp4');
+      fs.copyFileSync(from, dest);
+      return send(res, 200, JSON.stringify({file: 'contoh-bawaan.mp4',
+        bytes: fs.statSync(dest).size, duration: ffprobeDur(dest)}));
+    }
+    if (u.pathname === '/api/ffmpeg' && req.method === 'POST') {
+      const body = await readJson(req);
+      const job = {id: 'ff-' + Date.now().toString(36) + '-' + (++seq), status: 'rendering', progress: 2, message: 'Antre FFmpeg…'};
+      jobs.set(job.id, job);
+      ffmpegJob(job, body).catch(e => { job.status = 'error'; job.error = e.message; });
+      return send(res, 202, JSON.stringify({id: job.id}));
     }
     if (u.pathname === '/api/render' && req.method === 'POST') {
       if (!BIN) return send(res, 503, JSON.stringify({error: 'Binary Bloodmotion tidak ditemukan. Lihat README.'}));

@@ -19,11 +19,14 @@ AsterVideo adalah GUI-nya: editor timeline di browser/PWA yang memanggil
 ## Jalankan
 
 ```sh
-./unduh-bloodmotion.sh   # Bloodmotion resmi v0.5.0 + verifikasi SHA-256 (tidak dibundel)
-# pasang FFmpeg sistem terpisah, mis. sudo apt install ffmpeg
-node server/server.mjs
+./start-all.sh   # auto: backend + MCP AsterTTS + deteksi OpenCode/Capy + health check
 # buka http://127.0.0.1:8799/
 ```
+
+Linux kecil: unduh `astervideo_0.2.0_all.deb` (±640 KB) atau portable
+`tar.zst` dari rilis `v0.2.0-linux`, pasang, jalankan `astervideo`.
+Isinya hanya shell+backend; Bloodmotion/model diunduh resmi saat pertama
+jalan, Node+FFmpeg dari sistem.
 
 Di HP Android: buka alamat backend dari jaringan lokal yang sama
 (backend saat ini bind 127.0.0.1; untuk akses LAN ubah bind dengan sadar —
@@ -33,7 +36,9 @@ offline; ekspor tetap butuh backend.
 
 ## Fitur
 
-- **Chat Mode**: prompt → hasil generate dengan tombol **Export** / **Edit**,
+- **Chat Mode ala ChatGPT**: sidebar riwayat, saran prompt, composer membulat,
+  streaming, banner **Download** menonjol di awal (OpenCode pertama), prompt →
+  hasil generate dengan tombol **Export** / **Edit**,
   opsi video di bawah chat (rasio 9:16/16:9/1:1, durasi, gaya tema,
   transisi, template)
 - **Editor Mode** ala CapCut: timeline track Video/Teks/Transisi/CC/
@@ -54,6 +59,10 @@ offline; ekspor tetap butuh backend.
   Gemma 3 270M, Wicara 56M; impor HTML/GSAP agent di editor
 - **Download model** free-license: paket `.zip` berisi tar+zstd -19
   --long (terukur: Arbo 9,6 MB → 7,1 MB), bobot gated tidak dibundel
+- **Alat FFmpeg lengkap**: potong/trim, gabung, kompres CRF, resolusi/fps/
+  bitrate, ekstrak audio MP3, tambah musik, watermark teks, GIF, thumbnail,
+  subtitle burn-in, normalisasi audio, kecepatan — endpoint nyata
+  `POST /api/ffmpeg` + upload, progres asli (12 operasi teruji)
 - PWA installable (manifest + service worker, offline shell),
   ikon SVG, animasi menghormati `prefers-reduced-motion`
 

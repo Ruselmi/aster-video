@@ -1,0 +1,29 @@
+name: Linux installer kecil
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['public/**', 'server/**', 'packaging/**', 'start-all.sh', '.github/workflows/linux-installer.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build .deb + portable tar.zst
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zstd zip
+          bash packaging/linux/build-linux.sh
+          dpkg-deb --info dist-linux/*.deb
+          ls -lh dist-linux/
+      - uses: actions/upload-artifact@v4
+        with: { name: astervideo-linux, path: dist-linux/* }
+      - name: Rilis Linux
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          if gh release view v0.2.0-linux >/dev/null 2>&1; then
+            gh release upload v0.2.0-linux dist-linux/* --clobber
+          else
+            gh release create v0.2.0-linux dist-linux/* --title "AsterVideo Linux kecil v0.2.0 (.deb + portable)" --notes "Installer ramping LGPL-3.0: hanya shell+backend. Bloodmotion/model diunduh resmi saat pertama jalan, FFmpeg+Node dari sistem. Pasang: sudo apt install ./astervideo_0.2.0_all.deb lalu jalankan: astervideo"
+          fi

@@ -13,45 +13,88 @@
 </head>
 <body>
 <div id="app">
-  <!-- ===== Chat Mode ===== -->
+  <!-- ===== Chat Mode (ala ChatGPT) ===== -->
+  <aside id="sidebar" aria-label="Riwayat chat">
+    <div class="side-head"><strong>AsterVideo</strong>
+      <button class="iconbtn" id="btn-side-close" aria-label="Tutup sidebar">✕</button></div>
+    <button class="btn primary big" id="btn-new-chat">+ Chat baru</button>
+    <button class="side-link" data-go="download">⬇ Download — OpenCode, model, Bloodmotion</button>
+    <button class="side-link" data-go="editor">Editor Mode</button>
+    <button class="side-link" data-go="ffmpeg">Alat FFmpeg</button>
+    <button class="side-link" data-go="voice">Voice Gen</button>
+    <h3>Riwayat</h3>
+    <div id="chat-history"></div>
+  </aside>
+  <div id="side-overlay" hidden></div>
   <section id="view-chat" class="view active">
-    <header class="topbar">
-      <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
-        <div><strong>AsterVideo</strong><small id="engine-note">Chat AI buat video</small></div></div>
+    <header class="topbar chat-top">
+      <button class="iconbtn" id="btn-sidebar" aria-label="Buka riwayat"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button>
+      <button class="model-pill" data-go="ai"><span id="engine-note">AsterVideo AI</span> ▾</button>
+      <button class="iconbtn" id="btn-new-chat2" aria-label="Chat baru"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" fill="none"/></svg></button>
       <button class="iconbtn" id="btn-install" title="Pasang aplikasi" hidden><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     </header>
-    <div class="mode-tabs" role="tablist">
-      <button class="on" data-go="chat">Chat Mode</button>
-      <button data-go="editor">Editor Mode</button>
-      <button data-go="download">Download</button>
-      <button data-go="voice">Voice Gen</button>
-      <button data-go="ai">Mesin AI</button>
+    <button class="download-banner" data-go="download">
+      <span class="dl-ic">⬇</span>
+      <span><strong>Download dulu di sini</strong><small>OpenCode CLI · Capy resmi · model free-license .zip zstd · Bloodmotion · FFmpeg</small></span>
+      <span class="dl-go">Buka ›</span>
+    </button>
+    <div class="chat-scroll" id="chat-scroll">
+      <div class="chat-greet" id="chat-greet">
+        <h1>Mau buat video apa?</h1>
+        <p>Tulis prompt, AsterVideo membuatkan videonya — ada CC, transisi, dan export 720p–4K.</p>
+        <div class="suggestions" id="suggestions"></div>
+      </div>
+      <div class="chat-log" id="chat-log"></div>
+      <h2>Template</h2>
+      <div class="templates" id="templates"></div>
+      <h2>Proyek saya</h2>
+      <div class="projects" id="projects"></div>
     </div>
-    <div class="chat-log" id="chat-log">
-      <div class="msg bot">Halo Rayhan. Tulis prompt video, atur opsi di bawah, lalu kirim. Hasilnya bisa langsung <strong>Export</strong> 720p–4K atau <strong>Edit</strong> di timeline. CC dan transisi otomatis ikut.</div>
+    <div class="composer-wrap">
+      <div class="chat-opts" id="chat-opts" hidden>
+        <div class="opt-row" id="opt-ratio"></div>
+        <div class="opt-row" id="opt-dur"></div>
+        <div class="opt-row" id="opt-style"></div>
+        <div class="opt-row" id="opt-trans"></div>
+        <div class="opt-row" id="opt-template"></div>
+      </div>
+      <div class="composer">
+        <button class="iconbtn" id="btn-opts" aria-label="Opsi video" title="Opsi video">+</button>
+        <textarea id="chat-prompt" rows="1" placeholder="Minta AsterVideo membuat video…"></textarea>
+        <button class="sendbtn" id="btn-chat-send" aria-label="Kirim"><svg viewBox="0 0 24 24"><path d="M12 19V6m0 0-6 6m6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+      <p class="composer-note">Generator lokal + Bloodmotion. Hasil bisa di-Export atau di-Edit di timeline.</p>
     </div>
-    <div class="chat-opts">
-      <div class="opt-row" id="opt-ratio"></div>
-      <div class="opt-row" id="opt-dur"></div>
-      <div class="opt-row" id="opt-style"></div>
-      <div class="opt-row" id="opt-trans"></div>
-      <div class="opt-row" id="opt-template"></div>
-    </div>
-    <div class="chat-input">
-      <textarea id="chat-prompt" rows="2" placeholder="Contoh: promo RushTune musik kencang teks besar ungu"></textarea>
-      <button class="btn primary" id="btn-chat-send">Buat</button>
-    </div>
-    <h2>Template</h2>
-    <div class="templates" id="templates"></div>
-    <h2>Proyek saya</h2>
-    <div class="projects" id="projects"></div>
   </section>
 
   <!-- ===== Download ===== -->
   <section id="view-download" class="view">
     <header class="topbar"><div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>
       <div><strong>Download Model</strong><small>Free-license · .zip + zstd ekstrem</small></div></div></header>
-    <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button class="on" data-go="download">Download</button><button data-go="voice">Voice</button><button data-go="ai">AI</button></div>
+    <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button class="on" data-go="download">Download</button><button data-go="voice">Voice</button><button data-go="ai">AI</button><button data-go="ffmpeg">FFmpeg</button></div>
+    <div class="cards" id="tool-downloads">
+      <div class="card dl-first"><strong>1 · OpenCode CLI</strong>
+        <small>Agent coding MIT — unduh pertama, provider bebas/Ollama lokal.</small>
+        <code>curl -fsSL https://opencode.ai/install | bash</code>
+        <div class="row"><a class="btn primary" href="https://opencode.ai" target="_blank" rel="noopener" style="text-decoration:none">Unduh OpenCode resmi</a>
+        <span class="muted small" data-tool-status="opencode">memeriksa…</span></div></div>
+      <div class="card"><strong>2 · Capy (Particle-1)</strong>
+        <small>Proprietari, tidak dibundel — unduh Desktop GUI / Dock CLI resmi, login sendiri.</small>
+        <div class="row"><a class="btn" href="https://capy.ai" target="_blank" rel="noopener" style="text-decoration:none">Unduh Capy resmi</a>
+        <span class="muted small" data-tool-status="capy">memeriksa…</span></div></div>
+      <div class="card"><strong>3 · Bloodmotion (mesin render)</strong>
+        <small>Apache-2.0, CLI resmi. Di repo: <code>./unduh-bloodmotion.sh</code> (verifikasi SHA-256).</small>
+        <div class="row"><a class="btn" href="https://github.com/bikinmotion/bloodmotion/releases" target="_blank" rel="noopener" style="text-decoration:none">Rilis resmi</a>
+        <span class="muted small" data-tool-status="bloodmotion">memeriksa…</span></div></div>
+      <div class="card"><strong>4 · FFmpeg (alat video)</strong>
+        <small>LGPL, dipasang terpisah dari sistem: <code>sudo apt install ffmpeg</code> · Windows: <code>winget install ffmpeg</code></small>
+        <div class="row"><a class="btn" href="https://ffmpeg.org/download.html" target="_blank" rel="noopener" style="text-decoration:none">Unduh FFmpeg resmi</a>
+        <span class="muted small" data-tool-status="ffmpeg">memeriksa…</span></div></div>
+      <div class="card"><strong>5 · AsterVideo Linux kecil</strong>
+        <small>Installer .deb + portable tar.zst ramping di rilis GitHub; komponen besar diunduh saat pertama jalan.</small>
+        <div class="row"><a class="btn" href="https://github.com/Ruselmi/aster-video/releases" target="_blank" rel="noopener" style="text-decoration:none">Rilis AsterVideo</a></div></div>
+    </div>
+    <h2>Model free-license (.zip + zstd ekstrem)</h2>
     <p class="muted small">Paket dibuat backend lokal dari model yang sudah ada: tar → zstd -19 --long → .zip. Bobot gated/proprietari tidak dibundel, hanya tautan resmi.</p>
     <div id="download-list" class="cards"></div>
   </section>
@@ -60,7 +103,7 @@
   <section id="view-voice" class="view">
     <header class="topbar"><div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12" fill="none" stroke="#fff" stroke-width="2"/><circle cx="6.5" cy="18" r="2.5" fill="#fff"/><circle cx="16.5" cy="16" r="2.5" fill="#fff"/></svg></span>
       <div><strong>Voice Gen</strong><small>AsterTTS 3 mesin · API lokal</small></div></div></header>
-    <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button data-go="download">Download</button><button class="on" data-go="voice">Voice</button><button data-go="ai">AI</button></div>
+    <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button data-go="download">Download</button><button class="on" data-go="voice">Voice</button><button data-go="ai">AI</button><button data-go="ffmpeg">FFmpeg</button></div>
     <div class="field"><label>Teks narasi (juga jadi CC)</label>
       <textarea id="voice-text" rows="3">Halo, ini narasi AsterVideo dalam bahasa Indonesia.</textarea></div>
     <div class="opt-row" id="voice-engine"></div>
@@ -80,6 +123,23 @@
       <div><strong>Mesin AI</strong><small>Pilih mesin buat video</small></div></div></header>
     <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button data-go="download">Download</button><button data-go="voice">Voice</button><button class="on" data-go="ai">AI</button></div>
     <div id="ai-list" class="cards"></div>
+  </section>
+
+  <!-- ===== Alat FFmpeg ===== -->
+  <section id="view-ffmpeg" class="view">
+    <header class="topbar"><div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M4 5h16v14H4z" fill="none" stroke="#fff" stroke-width="2"/><path d="M8 5v14M16 5v14M4 10h4M4 14h4M16 10h4M16 14h4" stroke="#fff" stroke-width="2"/></svg></span>
+      <div><strong>Alat FFmpeg</strong><small>Semua fitur video · FFmpeg sistem LGPL</small></div></div></header>
+    <div class="mode-tabs"><button data-go="chat">Chat</button><button data-go="editor">Editor</button><button data-go="download">Download</button><button data-go="voice">Voice</button><button data-go="ai">AI</button><button class="on" data-go="ffmpeg">FFmpeg</button></div>
+    <p class="muted small" id="ffmpeg-status">Memeriksa FFmpeg…</p>
+    <div class="field"><label>File video utama</label><input type="file" id="ff-input" accept="video/*,audio/*"></div>
+    <div class="field"><label>File kedua (musik / video gabung / gambar watermark)</label><input type="file" id="ff-input2" accept="video/*,audio/*,image/*"></div>
+    <button class="btn" id="ff-use-example">Pakai contoh video bawaan</button>
+    <label class="muted small">Operasi</label>
+    <div class="ff-grid" id="ff-ops"></div>
+    <div id="ff-params"></div>
+    <button class="btn primary big" id="ff-run">Jalankan FFmpeg</button>
+    <div id="ff-result"></div>
+    <p class="muted small">API: <code>POST /api/ffmpeg/upload?name=file.mp4</code> · <code>POST /api/ffmpeg {op,input,input2,params}</code> · progres di <code>GET /api/jobs/:id</code></p>
   </section>
 
   <!-- ===== Editor Mode ===== -->

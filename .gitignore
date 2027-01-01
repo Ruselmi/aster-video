@@ -28,3 +28,4 @@ android/app/src/main/assets/public/
 *.keystore
 *.jks
 local.properties
+dist-linux/
