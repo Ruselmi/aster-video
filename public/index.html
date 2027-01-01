@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101014">
+<meta name="description" content="AsterVideo — editor video vertikal ala CapCut, render Bloodmotion tanpa Chrome.">
+<title>AsterVideo — Editor Video</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="app">
+  <!-- ===== Beranda / Proyek ===== -->
+  <section id="view-home" class="view active">
+    <header class="topbar">
+      <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span>
+        <div><strong>AsterVideo</strong><small>Editor video vertikal</small></div></div>
+      <button class="iconbtn" id="btn-install" title="Pasang aplikasi" hidden><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
+    </header>
+
+    <button class="hero" id="btn-new">
+      <span class="hero-plus"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></span>
+      <span><strong>Proyek baru</strong><small>9:16 · 720×1280 · siap TikTok / Reels / Shorts</small></span>
+    </button>
+
+    <div class="ai-card">
+      <label for="ai-prompt"><svg viewBox="0 0 24 24" class="ic"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg> Buat video dari prompt</label>
+      <textarea id="ai-prompt" rows="2" placeholder="Contoh: promo RushTune, musik kencang, teks besar warna ungu"></textarea>
+      <div class="row between"><small class="muted">Generator template lokal. Untuk HTML/GSAP penuh, pakai agent Capy / OpenCode lalu impor di editor.</small>
+      <button class="btn primary" id="btn-ai">Buat</button></div>
+    </div>
+
+    <h2>Template</h2>
+    <div class="templates" id="templates"></div>
+
+    <h2>Proyek saya</h2>
+    <div class="projects" id="projects"></div>
+    <p class="muted small" id="engine-note">Mesin render: Bloodmotion CLI (tanpa Chrome) + FFmpeg, lewat backend lokal.</p>
+  </section>
+
+  <!-- ===== Editor ===== -->
+  <section id="view-editor" class="view">
+    <header class="editor-top">
+      <button class="iconbtn" id="btn-back" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+      <input id="proj-name" value="Video pertamaku" aria-label="Nama proyek">
+      <button class="btn primary" id="btn-export-top">Ekspor</button>
+    </header>
+
+    <div class="stage">
+      <div class="preview theme-ungu" id="preview">
+        <div class="pv-glow"></div>
+        <div class="pv-badge" id="pv-badge">BARU</div>
+        <div class="pv-sticker" id="pv-sticker"></div>
+        <h1 id="pv-title">Judul Video</h1>
+        <p id="pv-sub">Subjudul yang menarik perhatian</p>
+        <div class="pv-bar"><span id="pv-bar-fill"></span></div>
+        <div class="pv-foot" id="pv-foot">AsterVideo</div>
+      </div>
+    </div>
+
+    <div class="transport">
+      <span id="time-cur">0:00</span>
+      <button class="playbtn" id="btn-play" aria-label="Putar / jeda">
+        <svg id="ic-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+        <svg id="ic-pause" viewBox="0 0 24 24" hidden><path d="M7 5h4v14H7zM13 5h4v14h-4z"/></svg>
+      </button>
+      <span id="time-dur">0:04</span>
+    </div>
+
+    <div class="timeline" id="timeline">
+      <div class="ruler" id="ruler"></div>
+      <div class="tracks" id="tracks"></div>
+      <div class="playhead" id="playhead"><span></span></div>
+    </div>
+
+    <nav class="toolbar" aria-label="Alat editor">
+      <button data-panel="teks"><svg viewBox="0 0 24 24"><path d="M5 6V4h14v2M12 4v16m-3 0h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Teks</button>
+      <button data-panel="stiker"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.4"/><circle cx="15" cy="10" r="1.4"/><path d="M8.5 14.5c1 1.4 6 1.4 7 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Stiker</button>
+      <button data-panel="efek"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Efek</button>
+      <button data-panel="audio"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>Audio</button>
+      <button data-panel="ai"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7V4m-4 9h.01M16 13h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>AI</button>
+      <button data-panel="ekspor" class="accent"><svg viewBox="0 0 24 24"><path d="M12 15V4m0 0 4 4m-4-4L8 8M4 19h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Ekspor</button>
+    </nav>
+
+    <div class="sheet" id="sheet" hidden>
+      <div class="sheet-head"><strong id="sheet-title">Panel</strong>
+        <button class="iconbtn" id="sheet-close" aria-label="Tutup panel"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button></div>
+      <div id="sheet-body"></div>
+    </div>
+  </section>
+</div>
+<div class="toast" id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

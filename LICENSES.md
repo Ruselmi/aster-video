@@ -1,0 +1,27 @@
+# Lisensi & Atribusi
+
+## Kode AsterVideo
+LGPL-3.0-or-later — teks di `LICENSE` (LGPL-3.0) dan `COPYING.GPL-3.0`
+(GPL-3.0 yang dirujuk LGPL). Boleh dipakai komersial; turunan kode ini
+tetap terbuka dan pengguna boleh mengganti library LGPL.
+
+## Bloodmotion (mesin render, TIDAK dibundel)
+- © pembuat Bloodmotion, lisensi **Apache-2.0**.
+- Repo resmi: https://github.com/bikinmotion/bloodmotion
+- Binary + font bawaannya tidak ikut repo ini. Unduh resmi versi
+  ter-pin v0.5.0 lewat `./unduh-bloodmotion.sh`, yang memverifikasi
+  SHA-256 terhadap checksum resmi sebelum ekstrak ke `tools/bloodmotion/`
+  (ter-gitignore). Lisensi font di dalam paket Bloodmotion sendiri
+  (`licences/` di paketnya).
+
+## FFmpeg (tidak dibundel)
+- Dipanggil sebagai program sistem terpisah, tidak ditaut statis.
+- FFmpeg berlisensi LGPL-2.1+ (sebagian build GPL bila mengaktifkan
+  komponen GPL seperti libx264). Pasang build LGPL dari distro/paket
+  resmi dan patuhi lisensinya; AsterVideo tidak mendistribusikannya.
+
+## Lainnya
+- Tidak ada lagu/aset berhak cipta pihak ketiga di repo ini; audio
+  contoh adalah nada buatan FFmpeg, gambar bukti hasil render sendiri.
+- HTML/GSAP yang diimpor pengguna adalah tanggung jawab pengguna;
+  Bloodmotion bukan sandbox, hanya render HTML tepercaya.

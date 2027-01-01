@@ -1,0 +1,10 @@
+{
+  "name": "astervideo",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "start": "node server/server.mjs"
+  },
+  "license": "LGPL-3.0-or-later",
+  "description": "Editor video vertikal PWA ala CapCut, render Bloodmotion tanpa Chrome."
+}

@@ -1,0 +1,17 @@
+# Binary & font Bloodmotion: unduh resmi via ./unduh-bloodmotion.sh, jangan bundel
+tools/bloodmotion/
+tools/*.tar.gz
+tools/*.zip
+tools/README-bloodmotion.md
+tools/SKILL-bloodmotion.md
+# Hasil render pengguna
+renders/
+output/
+*.part
+# Secret & lokal
+.env
+.env.*
+*.key
+*.pem
+node_modules/
+.DS_Store
