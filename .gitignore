@@ -15,3 +15,5 @@ output/
 *.pem
 node_modules/
 .DS_Store
+downloads/
+__pycache__/

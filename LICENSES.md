@@ -25,3 +25,17 @@ tetap terbuka dan pengguna boleh mengganti library LGPL.
   contoh adalah nada buatan FFmpeg, gambar bukti hasil render sendiri.
 - HTML/GSAP yang diimpor pengguna adalah tanggung jawab pengguna;
   Bloodmotion bukan sandbox, hanya render HTML tepercaya.
+
+## AsterTTS / Voice Gen (tidak dibundel)
+- Arbo Nano Sam v3 Plus + Tutur Nina/Omar: bobot **Apache-2.0** © ARBO-TEAM,
+  kode MIT. Supertonic 3: bobot **OpenRAIL-M** © Supertone Inc.
+- AsterVideo hanya memanggil AsterTTS lokal (repo terpisah
+  github.com/Ruselmi/aster-tts, `ASTER_TTS_DIR`); bobot model tidak ikut
+  repo ini. Paket download .zip dibuat backend dari model milik pengguna
+  sendiri di mesinnya, lengkap dengan `LICENSE-MODEL.txt`.
+
+## Mesin AI / model teks (tidak dibundel)
+- OpenCode & Kilo: MIT. Capy: proprietari, hanya tautan unduh resmi.
+  Puter.js: User-Pays. APIsFreeLLM: syarat penyedia, endpoint anonim.
+- Gemma 3 270M: **Gemma Terms of Use** © Google (bukan Apache), gated,
+  bobot tidak dibundel. Wicara 56M: Apache-2.0, unduh dari sumber resmi.

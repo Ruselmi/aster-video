@@ -1,6 +1,8 @@
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const THEMES={ungu:'Ungu Nebula',koral:'Koral Pop',laut:'Laut Dalam',hitam:'Hitam Elegan',sunset:'Senja Emas'};
+const TRANSITIONS={fade:'Fade',slide:'Slide',zoom:'Zoom',whip:'Whip Pan',glitch:'Glitch',blur:'Blur',none:'Tanpa'};
+const FILTERS={none:'Asli',vivid:'Vivid',hangat:'Hangat',dingin:'Dingin',mono:'Mono',retro:'Retro'};
 const STICKERS={
  bintang:'<svg viewBox="0 0 100 100"><path d="M50 5l13 30 32 3-24 21 7 31-28-17-28 17 7-31L5 38l32-3z" fill="#fde68a" stroke="#f59e0b" stroke-width="4"/></svg>',
  hati:'<svg viewBox="0 0 100 100"><path d="M50 88C20 62 8 44 8 29 8 15 18 6 30 6c9 0 16 5 20 12C54 11 61 6 70 6c12 0 22 9 22 23 0 15-12 33-42 59z" fill="#fb7185"/></svg>',
@@ -8,36 +10,58 @@ const STICKERS={
  musik:'<svg viewBox="0 0 100 100"><path d="M38 78V22l42-8v52" fill="none" stroke="#22d3ee" stroke-width="7" stroke-linejoin="round"/><circle cx="28" cy="78" r="12" fill="#22d3ee"/><circle cx="70" cy="66" r="12" fill="#22d3ee"/></svg>',
  roket:'<svg viewBox="0 0 100 100"><path d="M50 4c16 12 24 30 24 50l-24 14L26 54C26 34 34 16 50 4z" fill="#e4e4e7"/><circle cx="50" cy="36" r="10" fill="#38bdf8"/><path d="M26 54L10 76l18-4M74 54l16 22-18-4M42 72c0 12 4 18 8 24 4-6 8-12 8-24z" fill="#fb7185"/></svg>'};
 const TEMPLATES=[
- {name:'Promo Produk',desc:'Diskon besar',theme:'koral',title:'DISKON 50%',sub:'Hari ini saja, jangan sampai kehabisan',badge:'PROMO',sticker:'petir',audio:'ceria'},
- {name:'Lirik Musik',desc:'Status lagu',theme:'ungu',title:'Lagu Favoritku',sub:'Putar terus, jangan berhenti',badge:'MUSIK',sticker:'musik',audio:'ceria'},
- {name:'Quotes',desc:'Kata motivasi',theme:'hitam',title:'Terus Melangkah',sub:'Sedikit demi sedikit, lama-lama jadi bukit',badge:'MOTIVASI',sticker:'bintang',audio:'tenang'},
- {name:'Info Baru',desc:'Kabar baru',theme:'laut',title:'Kabar Gembira',sub:'Ada yang baru untuk kamu semua',badge:'BARU',sticker:'roket',audio:'ceria'}];
-let proj=load()||{name:'Video pertamaku',title:'Judul Video',sub:'Subjudul yang menarik perhatian',badge:'BARU',theme:'ungu',sticker:'bintang',audio:'ceria',duration:4,customHtml:''};
+ {name:'Promo Produk',desc:'Diskon besar',theme:'koral',title:'DISKON 50%',sub:'Hari ini saja, jangan sampai kehabisan',badge:'PROMO',sticker:'petir',audio:'ceria',transition:'whip'},
+ {name:'Lirik Musik',desc:'Status lagu',theme:'ungu',title:'Lagu Favoritku',sub:'Putar terus, jangan berhenti',badge:'MUSIK',sticker:'musik',audio:'ceria',transition:'zoom'},
+ {name:'Quotes',desc:'Kata motivasi',theme:'hitam',title:'Terus Melangkah',sub:'Sedikit demi sedikit, lama-lama jadi bukit',badge:'MOTIVASI',sticker:'bintang',audio:'tenang',transition:'fade'},
+ {name:'Info Baru',desc:'Kabar baru',theme:'laut',title:'Kabar Gembira',sub:'Ada yang baru untuk kamu semua',badge:'BARU',sticker:'roket',audio:'ceria',transition:'slide'}];
+const DEFAULT={name:'Video pertamaku',title:'Judul Video',sub:'Subjudul yang menarik perhatian',badge:'BARU',theme:'ungu',sticker:'bintang',audio:'ceria',duration:6,ratio:'9:16',quality:'720p',transition:'fade',filter:'none',overlay:'none',speed:1,textAnim:'rise',cc:true,ccStyle:'pop',ccText:'',voiceText:'',voiceEngine:'arbo',voiceName:'',customHtml:'',scenes:null};
+let proj={...DEFAULT,...(load()||{})};
 let playing=false,t0=0,raf=0,curT=0,installEvt=null;
+const chatOpt={ratio:'9:16',duration:6,style:'ungu',transition:'fade',template:''};
+let aiEngine=localStorage.getItem('astervideo-ai')||'lokal';
+const voiceOpt={engine:'arbo',voice:''};
 function load(){try{return JSON.parse(localStorage.getItem('astervideo-proj'))}catch{return null}}
-function save(){proj.name=$('#proj-name').value;localStorage.setItem('astervideo-proj',JSON.stringify(proj));renderProjects()}
-function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;setTimeout(()=>t.hidden=true,2600)}
+function save(){const n=$('#proj-name');if(n)proj.name=n.value;localStorage.setItem('astervideo-proj',JSON.stringify(proj));renderProjects()}
+function toast(m){const t=$('#toast');t.textContent=m;t.hidden=false;setTimeout(()=>t.hidden=true,2800)}
 function fmt(s){return '0:'+String(Math.floor(s)).padStart(2,'0')}
-function show(view){$$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));location.hash=view;if(view==='editor')requestAnimationFrame(()=>setTime(curT))}
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function show(view){$$('.view').forEach(v=>v.classList.toggle('active',v.id==='view-'+view));location.hash=view;
+  if(view==='editor')requestAnimationFrame(()=>setTime(curT));
+  if(view==='download')loadDownloads();if(view==='ai')loadAi();if(view==='voice')loadVoiceStatus()}
+$$('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go));
+function chips(el,items,val,cb){el.innerHTML=items.map(([k,v])=>`<button class="chip ${String(val)===String(k)?'on':''}" data-k="${k}">${v}</button>`).join('');
+  el.querySelectorAll('.chip').forEach(b=>b.onclick=()=>cb(b.dataset.k))}
+/* ===== Editor apply ===== */
+function captionsLocal(text,dur){const w=String(text||'').replace(/\s+/g,' ').trim().split(' ').filter(Boolean);if(!w.length)return[];
+  const ch=[];for(let i=0;i<w.length;i+=5)ch.push(w.slice(i,i+5).join(' '));const e=dur/ch.length;
+  return ch.map((t,i)=>({start:i*e,end:(i+1)*e,text:t}))}
 function apply(){
   $('#proj-name').value=proj.name;$('#pv-title').textContent=proj.title;$('#pv-sub').textContent=proj.sub;
   $('#pv-badge').textContent=proj.badge;$('#pv-sticker').innerHTML=STICKERS[proj.sticker]||'';
-  $('#preview').className='preview theme-'+proj.theme+(playing?' playing':'');
+  const pv=$('#preview');
+  pv.className='preview theme-'+proj.theme+(playing?' playing':'')+(proj.ratio==='16:9'?' wide':proj.ratio==='1:1'?' square':'');
+  pv.dataset.filter=proj.filter;pv.dataset.overlay=proj.overlay;
+  $('#pv-cc').style.display=proj.cc?'':'none';
+  $('#pv-cc').className='pv-cc cc-'+proj.ccStyle;
   $('#time-dur').textContent=fmt(proj.duration);
   $('#ruler').innerHTML=Array.from({length:proj.duration+1},(_,i)=>`<span>${i}s</span>`).join('');
   $('#tracks').innerHTML=`
-   <div class="track"><label>Video</label><div class="lane"><div class="clip video" data-p="efek">${THEMES[proj.theme]}</div></div></div>
+   <div class="track"><label>Video</label><div class="lane"><div class="clip video" data-p="efek">${THEMES[proj.theme]} · ${proj.ratio}</div></div></div>
    <div class="track"><label>Teks</label><div class="lane"><div class="clip teks" data-p="teks">${esc(proj.title)}</div></div></div>
+   <div class="track"><label>Transisi</label><div class="lane"><div class="clip trans" data-p="transisi">${TRANSITIONS[proj.transition]}</div></div></div>
+   <div class="track"><label>CC</label><div class="lane"><div class="clip ccclip" data-p="cc">${proj.cc?'CC '+proj.ccStyle:'CC mati'}</div></div></div>
    <div class="track"><label>Stiker</label><div class="lane"><div class="clip stiker" data-p="stiker">${proj.sticker}</div></div></div>
-   <div class="track"><label>Audio</label><div class="lane"><div class="clip audio" data-p="audio">${proj.audio==='tanpa'?'Tanpa audio':'Nada '+proj.audio+' (dibuat FFmpeg)'}</div></div></div>`;
+   <div class="track"><label>Audio</label><div class="lane"><div class="clip audio" data-p="audio">${proj.voiceText?'Narasi Voice Gen':proj.audio==='tanpa'?'Tanpa audio':'Nada '+proj.audio+' (FFmpeg)'}</div></div></div>`;
   $$('.clip').forEach(c=>c.onclick=()=>openPanel(c.dataset.p));
   setTime(curT);save();
 }
-function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
 function setTime(t){
   curT=Math.max(0,Math.min(proj.duration,t));
   $('#time-cur').textContent=fmt(curT);
   $('#pv-bar-fill').style.width=(curT/proj.duration*100)+'%';
+  const caps=captionsLocal(proj.ccText||proj.voiceText||(proj.title+'. '+proj.sub),proj.duration);
+  const cap=caps.find(c=>curT>=c.start&&curT<c.end)||caps[caps.length-1];
+  if(cap)$('#pv-cc').innerHTML=`<span>${esc(cap.text)}</span>`;
   const tl=$('#timeline'),lane=tl.querySelector('.lane');
   if(lane){const r=lane.getBoundingClientRect(),tr=tl.getBoundingClientRect();
     $('#playhead').style.left=(r.left-tr.left+curT/proj.duration*r.width)+'px'}
@@ -49,58 +73,122 @@ $('#btn-play').onclick=()=>{if(playing)pause();else{if(curT>=proj.duration)setTi
 $('#timeline').addEventListener('pointerdown',e=>{
   const lane=e.target.closest('.lane')||$('#timeline .lane');if(!lane)return;
   const r=lane.getBoundingClientRect();pause();setTime((e.clientX-r.left)/r.width*proj.duration)});
-/* Beranda */
-$('#templates').innerHTML=TEMPLATES.map((t,i)=>`<button class="tpl theme-${t.theme}" data-i="${i}">${t.name}<small>${t.desc}</small></button>`).join('');
-$$('.tpl').forEach(b=>b.onclick=()=>{Object.assign(proj,TEMPLATES[b.dataset.i],{name:TEMPLATES[b.dataset.i].name,customHtml:''});curT=0;apply();show('editor')});
-function renderProjects(){
-  const list=[proj,...TEMPLATES.slice(0,3).map(t=>({...t,name:t.name}))];
-  $('#projects').innerHTML=list.map((p,i)=>`<button class="proj" data-i="${i}"><span class="thumb theme-${p.theme}">${esc((p.title||'A')[0])}</span><strong>${esc(p.name)}</strong><small>9:16 · ${p.duration||4} detik</small></button>`).join('');
-  $$('.proj').forEach(b=>b.onclick=()=>{if(+b.dataset.i>0)Object.assign(proj,TEMPLATES[b.dataset.i-1],{name:TEMPLATES[b.dataset.i-1].name,customHtml:''});curT=0;apply();show('editor')});
+/* ===== Chat Mode ===== */
+function renderChatOpts(){
+  chips($('#opt-ratio'),[['9:16','9:16 Vertikal'],['16:9','16:9 Lebar'],['1:1','1:1 Kotak']],chatOpt.ratio,k=>{chatOpt.ratio=k;renderChatOpts()});
+  chips($('#opt-dur'),[[4,'4 dtk'],[6,'6 dtk'],[10,'10 dtk'],[15,'15 dtk']],chatOpt.duration,k=>{chatOpt.duration=+k;renderChatOpts()});
+  chips($('#opt-style'),Object.entries(THEMES),chatOpt.style,k=>{chatOpt.style=k;renderChatOpts()});
+  chips($('#opt-trans'),Object.entries(TRANSITIONS).map(([k,v])=>[k,'Transisi '+v]),chatOpt.transition,k=>{chatOpt.transition=k;renderChatOpts()});
+  chips($('#opt-template'),[['','Tanpa template'],...TEMPLATES.map(t=>[t.name,t.name])],chatOpt.template,k=>{chatOpt.template=k;renderChatOpts()});
 }
-$('#btn-new').onclick=()=>{proj={name:'Proyek baru',title:'Judul Video',sub:'Subjudul yang menarik perhatian',badge:'BARU',theme:'ungu',sticker:'bintang',audio:'ceria',duration:4,customHtml:''};curT=0;apply();show('editor')};
-$('#btn-ai').onclick=()=>{
-  const p=$('#ai-prompt').value.trim();if(!p)return toast('Tulis prompt dulu');
-  const low=p.toLowerCase();
-  proj.theme=low.includes('ungu')?'ungu':low.includes('biru')||low.includes('laut')?'laut':low.includes('hitam')?'hitam':low.includes('kuning')||low.includes('senja')?'sunset':'koral';
-  proj.sticker=low.includes('musik')||low.includes('lagu')?'musik':low.includes('roket')?'roket':low.includes('cinta')?'hati':'petir';
-  proj.title=p.replace(/^(buat|bikin)\s+(video\s+)?/i,'').split(/[,.;]/)[0].slice(0,42);
-  proj.title=proj.title.charAt(0).toUpperCase()+proj.title.slice(1);
-  proj.sub='Dibuat dari prompt: '+p.slice(0,60);proj.badge='AI';proj.name=proj.title;proj.customHtml='';
-  curT=0;apply();show('editor');toast('Video dibuat dari prompt')};
-$('#btn-back').onclick=()=>{pause();save();show('home')};
+function addMsg(html,cls='bot'){const d=document.createElement('div');d.className='msg '+cls;d.innerHTML=html;$('#chat-log').appendChild(d);d.scrollIntoView({behavior:'smooth',block:'end'});return d}
+$('#btn-chat-send').onclick=async()=>{
+  const prompt=$('#chat-prompt').value.trim();if(!prompt)return toast('Tulis prompt dulu');
+  addMsg(esc(prompt),'user');
+  const wait=addMsg('Membuat video…');
+  try{
+    const r=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({prompt,...chatOpt,engine:aiEngine})});
+    const j=await r.json();if(!r.ok)throw new Error(j.error||r.status);
+    proj={...DEFAULT,...j.project,quality:proj.quality||'720p'};curT=0;apply();
+    wait.innerHTML=`<div class="result-card theme-${proj.theme}">
+      <div class="rc-badge">${esc(proj.badge)}</div><div class="rc-sticker">${STICKERS[proj.sticker]||''}</div>
+      <strong>${esc(proj.title)}</strong><small>${esc(proj.sub)}</small>
+      <small>${proj.ratio} · ${proj.duration} dtk · transisi ${TRANSITIONS[proj.transition]} · CC nyala</small></div>
+      <p class="muted small">${esc(j.note)}</p>
+      <div class="row"><button class="btn primary" id="chat-export">Export</button>
+      <button class="btn" id="chat-edit">Edit di Editor</button></div>
+      <div class="chips" id="chat-quality"></div><div id="chat-result"></div>`;
+    chips(wait.querySelector('#chat-quality'),[['720p','720p'],['1080p','1080p'],['2k','2K'],['4k','4K']],proj.quality,k=>{proj.quality=k;apply();
+      chips(wait.querySelector('#chat-quality'),[['720p','720p'],['1080p','1080p'],['2k','2K'],['4k','4K']],proj.quality,arguments.callee)});
+    wait.querySelector('#chat-edit').onclick=()=>show('editor');
+    wait.querySelector('#chat-export').onclick=()=>renderInto(wait.querySelector('#chat-result'),wait.querySelector('#chat-export'));
+  }catch(e){wait.innerHTML='Gagal: '+esc(e.message)+' — backend lokal belum jalan, editor tetap bisa dipakai.';
+    proj={...DEFAULT,name:prompt.slice(0,30),title:prompt.slice(0,42),sub:prompt,ratio:chatOpt.ratio,duration:chatOpt.duration,theme:chatOpt.style,transition:chatOpt.transition,ccText:prompt};
+    curT=0;apply()}
+};
+/* ===== Beranda template/proyek ===== */
+$('#templates').innerHTML=TEMPLATES.map((t,i)=>`<button class="tpl theme-${t.theme}" data-i="${i}">${t.name}<small>${t.desc}</small></button>`).join('');
+$$('.tpl').forEach(b=>b.onclick=()=>{proj={...DEFAULT,...proj,...TEMPLATES[b.dataset.i],name:TEMPLATES[b.dataset.i].name,customHtml:'',scenes:null};curT=0;apply();show('editor')});
+function renderProjects(){
+  const el=$('#projects');if(!el)return;
+  const list=[proj,...TEMPLATES.slice(0,3).map(t=>({...t,name:t.name}))];
+  el.innerHTML=list.map((p,i)=>`<button class="proj" data-i="${i}"><span class="thumb theme-${p.theme}">${esc((p.title||'A')[0])}</span><strong>${esc(p.name)}</strong><small>${p.ratio||'9:16'} · ${p.duration||6} detik</small></button>`).join('');
+  el.querySelectorAll('.proj').forEach(b=>b.onclick=()=>{if(+b.dataset.i>0)proj={...DEFAULT,...proj,...TEMPLATES[b.dataset.i-1],name:TEMPLATES[b.dataset.i-1].name,customHtml:'',scenes:null};curT=0;apply();show('editor')});
+}
+$('#btn-back').onclick=()=>{pause();save();show('chat')};
 $('#proj-name').onchange=save;
-/* Panel */
+/* ===== Panel editor ===== */
 const PANELS={
- teks:{title:'Teks',html:()=>`
+ teks:{title:'Teks & animasi',html:()=>`
    <div class="field"><label>Judul besar</label><input id="f-title" value="${esc(proj.title)}"></div>
    <div class="field"><label>Subjudul</label><input id="f-sub" value="${esc(proj.sub)}"></div>
-   <div class="field"><label>Lencana</label><input id="f-badge" value="${esc(proj.badge)}"></div>`,
-  bind:()=>{['title','sub','badge'].forEach(k=>$('#f-'+k).oninput=e=>{proj[k]=e.target.value;proj.customHtml='';apply()})}},
- stiker:{title:'Stiker',html:()=>`<div class="stickers">${Object.entries(STICKERS).map(([k,v])=>`<button data-k="${k}" class="${proj.sticker===k?'on':''}" aria-label="${k}">${v}</button>`).join('')}</div>`,
+   <div class="field"><label>Lencana</label><input id="f-badge" value="${esc(proj.badge)}"></div>
+   <label class="muted small">Animasi teks masuk</label><div class="chips" id="f-textanim"></div>`,
+  bind:()=>{['title','sub','badge'].forEach(k=>$('#f-'+k).oninput=e=>{proj[k]=e.target.value;proj.customHtml='';proj.scenes=null;apply()});
+   chips($('#f-textanim'),[['rise','Naik'],['zoom','Zoom'],['slide','Geser'],['bounce','Memantul'],['type','Ketik']],proj.textAnim,k=>{proj.textAnim=k;apply();openPanel('teks')})}},
+ cc:{title:'CC / Subtitle',html:()=>`
+   <div class="chips" id="f-cc-on"></div>
+   <div class="field"><label>Teks caption (kosong = dari judul/narasi)</label>
+   <textarea id="f-cctext" rows="3" placeholder="${esc(proj.title)}. ${esc(proj.sub)}">${esc(proj.ccText)}</textarea></div>
+   <label class="muted small">Gaya caption</label><div class="chips" id="f-ccstyle"></div>
+   <div id="f-cc-list" class="cc-list"></div>
+   <button class="btn" id="f-srt">Unduh file SRT</button>
+   <p class="muted small">CC di-burn-in ke MP4 saat ekspor dan file .srt ikut dibuat backend.</p>`,
+  bind:()=>{const draw=()=>{const caps=captionsLocal(proj.ccText||proj.voiceText||(proj.title+'. '+proj.sub),proj.duration);
+     $('#f-cc-list').innerHTML=caps.map(c=>`<div><span>${c.start.toFixed(1)}–${c.end.toFixed(1)}s</span>${esc(c.text)}</div>`).join('')||'<p class="muted small">Belum ada teks caption.</p>'};
+   chips($('#f-cc-on'),[['1','CC Nyala'],['0','CC Mati']],proj.cc?'1':'0',k=>{proj.cc=k==='1';apply();openPanel('cc')});
+   chips($('#f-ccstyle'),[['pop','Pop'],['karaoke','Karaoke kuning'],['neon','Neon'],['minimal','Minimal']],proj.ccStyle,k=>{proj.ccStyle=k;apply();openPanel('cc')});
+   $('#f-cctext').oninput=e=>{proj.ccText=e.target.value;apply();draw()};draw();
+   $('#f-srt').onclick=async()=>{try{const j=await (await fetch('/api/captions',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:proj.ccText||proj.voiceText||(proj.title+'. '+proj.sub),duration:proj.duration})})).json();
+     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([j.srt],{type:'text/plain'}));a.download='captions.srt';a.click()}catch{toast('Backend belum jalan')}}}},
+ transisi:{title:'Transisi antar-scene',html:()=>`
+   <div class="trans-grid">${Object.entries(TRANSITIONS).map(([k,v])=>`<button class="trans-card ${proj.transition===k?'on':''}" data-k="${k}"><span class="trans-demo tr-${k}"></span>${v}</button>`).join('')}</div>
+   <p class="muted small">Transisi ala CapCut diterapkan di tengah video (scene 1 → scene 2) dan ikut ter-render Bloodmotion: fade, slide, zoom, whip pan, glitch, blur.</p>`,
+  bind:()=>$$('.trans-card').forEach(b=>b.onclick=()=>{proj.transition=b.dataset.k;apply();openPanel('transisi');toast('Transisi '+TRANSITIONS[proj.transition])})},
+ stiker:{title:'Stiker SVG',html:()=>`<div class="stickers">${Object.entries(STICKERS).map(([k,v])=>`<button data-k="${k}" class="${proj.sticker===k?'on':''}" aria-label="${k}">${v}</button>`).join('')}</div>`,
   bind:()=>$$('.stickers button').forEach(b=>b.onclick=()=>{proj.sticker=b.dataset.k;proj.customHtml='';apply();openPanel('stiker')})},
- efek:{title:'Efek & latar',html:()=>`<div class="swatches">${Object.keys(THEMES).map(k=>`<button class="swatch theme-${k} ${proj.theme===k?'on':''}" data-k="${k}" aria-label="${THEMES[k]}"></button>`).join('')}</div>
-   <p class="muted small">Tema terpilih: <strong>${THEMES[proj.theme]}</strong>. Animasi teks, lencana, dan stiker ikut ter-render Bloodmotion.</p>`,
-  bind:()=>$$('.swatch').forEach(b=>b.onclick=()=>{proj.theme=b.dataset.k;proj.customHtml='';apply();openPanel('efek')})},
- audio:{title:'Audio',html:()=>`<div class="chips">${[['ceria','Nada ceria'],['tenang','Nada tenang'],['tanpa','Tanpa audio']].map(([k,v])=>`<button class="chip ${proj.audio===k?'on':''}" data-k="${k}">${v}</button>`).join('')}</div>
-   <p class="muted small">Nada latar dibuat backend dengan FFmpeg lalu dicampur Bloodmotion ke MP4. Lagu berhak cipta tidak dibundel.</p>`,
-  bind:()=>$$('#sheet-body .chip').forEach(b=>b.onclick=()=>{proj.audio=b.dataset.k;apply();openPanel('audio')})},
+ efek:{title:'Efek, filter, overlay, kecepatan',html:()=>`
+   <label class="muted small">Latar tema</label>
+   <div class="swatches">${Object.keys(THEMES).map(k=>`<button class="swatch theme-${k} ${proj.theme===k?'on':''}" data-k="${k}" aria-label="${THEMES[k]}"></button>`).join('')}</div>
+   <label class="muted small">Filter</label><div class="chips" id="f-filter"></div>
+   <label class="muted small">Overlay</label><div class="chips" id="f-overlay"></div>
+   <label class="muted small">Kecepatan</label><div class="chips" id="f-speed"></div>
+   <label class="muted small">Rasio</label><div class="chips" id="f-ratio"></div>`,
+  bind:()=>{$$('.swatch').forEach(b=>b.onclick=()=>{proj.theme=b.dataset.k;proj.customHtml='';apply();openPanel('efek')});
+   chips($('#f-filter'),Object.entries(FILTERS),proj.filter,k=>{proj.filter=k;apply();openPanel('efek')});
+   chips($('#f-overlay'),[['none','Tanpa'],['vignette','Vignette'],['grain','Grain film'],['neon','Neon glow']],proj.overlay,k=>{proj.overlay=k;apply();openPanel('efek')});
+   chips($('#f-speed'),[[0.5,'0.5× lambat'],[1,'1× normal'],[1.5,'1.5×'],[2,'2× cepat']],proj.speed,k=>{proj.speed=+k;apply();openPanel('efek')});
+   chips($('#f-ratio'),[['9:16','9:16'],['16:9','16:9'],['1:1','1:1']],proj.ratio,k=>{proj.ratio=k;apply();openPanel('efek')})}},
+ audio:{title:'Audio & Voice Gen',html:()=>`
+   <div class="chips" id="f-audio"></div>
+   <div class="field"><label>Narasi Voice Gen (kosong = nada FFmpeg)</label>
+   <textarea id="f-voice" rows="2" placeholder="Teks yang dibacakan AsterTTS, sekaligus jadi CC">${esc(proj.voiceText)}</textarea></div>
+   <div class="chips" id="f-vengine"></div>
+   <button class="btn" id="f-voice-go">Buka Voice Gen</button>
+   <p class="muted small">Narasi dibuat AsterTTS lokal (Arbo/Tutur/Supertonic) saat ekspor, dicampur ke MP4.</p>`,
+  bind:()=>{chips($('#f-audio'),[['ceria','Nada ceria'],['tenang','Nada tenang'],['tanpa','Tanpa audio']],proj.audio,k=>{proj.audio=k;apply();openPanel('audio')});
+   chips($('#f-vengine'),[['arbo','Arbo'],['tutur','Tutur Nina'],['supertonic','Supertonic F1']],proj.voiceEngine,k=>{proj.voiceEngine=k;proj.voiceName=k==='tutur'?'nina':k==='supertonic'?'F1':'';apply();openPanel('audio')});
+   $('#f-voice').oninput=e=>{proj.voiceText=e.target.value;apply()};
+   $('#f-voice-go').onclick=()=>{closeSheet();show('voice')}}},
  ai:{title:'AI & impor kode',html:()=>`
-   <div class="field"><label>Prompt video</label><textarea id="f-prompt" rows="2" placeholder="Promo aplikasi musik, teks besar ungu"></textarea></div>
-   <button class="btn primary" id="f-gen">Buat dari prompt</button>
-   <div class="field"><label>Atau impor HTML/GSAP dari Capy / OpenCode / Kilo</label>
+   <p class="muted small">Mesin terpilih: <strong>${esc(aiEngine)}</strong>. Ganti di tab Mesin AI.</p>
+   <button class="btn" id="f-ai-go">Pilih Mesin AI</button>
+   <div class="field"><label>Impor HTML/GSAP dari Capy / OpenCode / Kilo</label>
    <textarea id="f-html" rows="5" placeholder="Tempel index.html Bloodmotion (root data-width data-height data-duration)">${esc(proj.customHtml||'')}</textarea></div>
-   <p class="muted small">HTML impor dirender apa adanya oleh Bloodmotion di backend lokal. Hanya render kode yang kamu percaya — Bloodmotion bukan sandbox.</p>`,
-  bind:()=>{$('#f-gen').onclick=()=>{$('#ai-prompt').value=$('#f-prompt').value;$('#btn-ai').click();closeSheet()};
+   <p class="muted small">HTML impor dirender apa adanya. Hanya render kode yang kamu percaya — Bloodmotion bukan sandbox.</p>`,
+  bind:()=>{$('#f-ai-go').onclick=()=>{closeSheet();show('ai')};
    $('#f-html').onchange=e=>{proj.customHtml=e.target.value.trim();save();toast(proj.customHtml?'HTML impor siap diekspor':'HTML impor dihapus')}}},
  ekspor:{title:'Ekspor',html:()=>`
-   <div class="chips">${[3,4,5].map(d=>`<button class="chip ${proj.duration===d?'on':''}" data-d="${d}">${d} detik</button>`).join('')}
-   <span class="chip on">720×1280</span><span class="chip on">MP4</span></div>
-   <button class="btn primary" id="f-render" style="padding:14px">Render dengan Bloodmotion</button>
-   <div class="progress" id="f-prog-wrap" hidden><span id="f-prog"></span></div>
-   <p class="muted small" id="f-status">Render berjalan di backend lokal (Bloodmotion CLI + FFmpeg), bukan di HP.</p>
-   <div id="f-result"></div>`,
-  bind:()=>{$$('#sheet-body .chip[data-d]').forEach(b=>b.onclick=()=>{proj.duration=+b.dataset.d;curT=0;apply();openPanel('ekspor')});
-   $('#f-render').onclick=render}}
+   <label class="muted small">Resolusi (nyata, diteruskan ke Bloodmotion)</label>
+   <div class="chips" id="f-quality"></div>
+   <label class="muted small">Durasi</label><div class="chips" id="f-dur"></div>
+   <button class="btn primary big" id="f-render">Render dengan Bloodmotion</button>
+   <div id="f-result"></div>
+   <p class="muted small">720p/1080p/2K/4K sesuai rasio ${proj.ratio}. CC burn-in + file SRT ikut. Render di backend lokal, bukan di HP.</p>`,
+  bind:()=>{chips($('#f-quality'),[['720p','720p'],['1080p','1080p'],['2k','2K'],['4k','4K']],proj.quality,k=>{proj.quality=k;apply();openPanel('ekspor')});
+   chips($('#f-dur'),[4,6,10,15].map(d=>[d,d+' detik']),proj.duration,k=>{proj.duration=+k;curT=0;apply();openPanel('ekspor')});
+   $('#f-render').onclick=e=>renderInto($('#f-result'),e.target)}}
 };
 function openPanel(name){
   const p=PANELS[name];if(!p)return;
@@ -111,9 +199,10 @@ function closeSheet(){$('#sheet').hidden=true;$$('.toolbar button').forEach(b=>b
 $$('.toolbar button').forEach(b=>b.onclick=()=>openPanel(b.dataset.panel));
 $('#sheet-close').onclick=closeSheet;
 $('#btn-export-top').onclick=()=>openPanel('ekspor');
-async function render(){
-  const btn=$('#f-render'),st=$('#f-status'),wrap=$('#f-prog-wrap'),bar=$('#f-prog');
-  btn.disabled=true;wrap.hidden=false;bar.style.width='4%';st.textContent='Mengirim proyek ke backend…';
+async function renderInto(box,btn){
+  btn.disabled=true;
+  box.innerHTML=`<div class="progress"><span style="width:4%"></span></div><p class="muted small">Mengirim proyek ${proj.quality} ke backend…</p>`;
+  const bar=box.querySelector('.progress span'),st=box.querySelector('p');
   try{
     const r=await fetch('/api/render',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(proj)});
     const job=await r.json();if(!r.ok)throw new Error(job.error||('HTTP '+r.status));
@@ -121,22 +210,90 @@ async function render(){
       await new Promise(s=>setTimeout(s,700));
       const j=await (await fetch('/api/jobs/'+job.id)).json();
       bar.style.width=Math.max(4,j.progress||0)+'%';
-      st.textContent=j.status==='done'?'Selesai.':j.status==='error'?'Gagal: '+j.error:`Merender… ${Math.round(j.progress||0)}% ${j.message||''}`;
+      st.textContent=j.status==='done'?'Selesai.':j.status==='error'?'Gagal: '+j.error:`Merender ${j.width||''}×${j.height||''}… ${Math.round(j.progress||0)}% ${j.message||''}`;
       if(j.status==='done'){
-        $('#f-result').innerHTML=`<video class="result" controls playsinline src="${j.url}"></video>
-          <a class="btn primary" href="${j.url}" download style="display:inline-block;margin-top:10px;text-decoration:none">Unduh MP4 (${(j.bytes/1024).toFixed(0)} KB)</a>`;
+        box.innerHTML=`<video class="result" controls playsinline src="${j.url}"></video>
+          <p class="muted small">${j.width}×${j.height} · ${(j.bytes/1024).toFixed(0)} KB · transisi ${TRANSITIONS[proj.transition]} · CC ${proj.cc?'burn-in':'mati'}</p>
+          <div class="row"><a class="btn primary" href="${j.url}" download style="text-decoration:none">Unduh MP4</a>
+          <a class="btn" href="${j.srtUrl}" download style="text-decoration:none">Unduh SRT</a></div>`;
         toast('Ekspor selesai');break}
       if(j.status==='error')throw new Error(j.error);
     }
   }catch(e){st.textContent='Gagal: '+e.message+' — pastikan backend AsterVideo berjalan.'}
   btn.disabled=false;
 }
+/* ===== Download ===== */
+const mb=b=>b==null?'—':(b/1048576).toFixed(1)+' MB';
+async function loadDownloads(){
+  const el=$('#download-list');el.innerHTML='<p class="muted small">Memuat katalog…</p>';
+  try{
+    const j=await (await fetch('/api/downloads')).json();
+    el.innerHTML=j.packs.map(p=>`<div class="card"><strong>${esc(p.name)}</strong>
+      <small>${esc(p.note)}</small><small>Lisensi: ${esc(p.license)}${p.rawBytes?` · sumber ${mb(p.rawBytes)}`:''}${p.zipBytes?` · .zip ${mb(p.zipBytes)}`:''}</small>
+      <div class="row">${p.zipUrl?`<a class="btn primary" href="${p.zipUrl}" download style="text-decoration:none">Unduh .zip</a>`:''}
+      ${p.sumberAda&&!p.zipUrl?`<button class="btn primary" data-pack="${p.id}">Buat .zip zstd ekstrem</button>`:''}
+      ${p.url?`<a class="btn" href="${p.url}" target="_blank" rel="noopener" style="text-decoration:none">Sumber resmi</a>`:''}
+      ${!p.sumberAda&&!p.url?'<small class="muted">Model belum ada di mesin ini</small>':''}</div>
+      <small class="muted" id="pack-${p.id}"></small></div>`).join('');
+    el.querySelectorAll('[data-pack]').forEach(b=>b.onclick=async()=>{
+      b.disabled=true;b.textContent='Mengompres zstd -19…';
+      try{const r=await fetch('/api/downloads/pack',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:b.dataset.pack})});
+        const j=await r.json();if(!r.ok)throw new Error(j.error);
+        document.querySelector('#pack-'+b.dataset.pack).textContent=`Selesai: ${mb(j.rawBytes)} → .zip ${mb(j.zipBytes)} · SHA-256 ${j.sha256.slice(0,16)}…`;
+        loadDownloads();
+      }catch(e){b.disabled=false;b.textContent='Gagal: '+e.message}});
+  }catch{el.innerHTML='<p class="muted small">Backend belum jalan — katalog download butuh backend lokal.</p>'}
+}
+/* ===== Voice Gen ===== */
+const VOICES={arbo:[['','Arbo bawaan']],tutur:[['nina','Nina wanita'],['omar','Omar pria']],
+  supertonic:['F1','F2','F3','F4','F5','M1','M2','M3','M4','M5'].map(v=>[v,'Suara '+v])};
+function renderVoiceOpts(){
+  chips($('#voice-engine'),[['arbo','Arbo Nano Plus'],['tutur','Tutur Nina/Omar'],['supertonic','Supertonic 3']],voiceOpt.engine,
+    k=>{voiceOpt.engine=k;voiceOpt.voice=VOICES[k][0][0];renderVoiceOpts()});
+  chips($('#voice-name'),VOICES[voiceOpt.engine],voiceOpt.voice,k=>{voiceOpt.voice=k;renderVoiceOpts()});
+}
+async function loadVoiceStatus(){
+  try{const j=await (await fetch('/api/voice/status')).json();
+    $('#voice-status').textContent=j.terpasang
+      ?Object.values(j.engines).map(e=>`${e.label}: ${e.model?'model ada':'model belum ada'}`).join(' · ')
+      :'AsterTTS belum terpasang di samping AsterVideo (set ASTER_TTS_DIR).';
+  }catch{$('#voice-status').textContent='Backend belum jalan.'}
+}
+$('#voice-speed').oninput=e=>$('#voice-speed-val').textContent=(+e.target.value).toFixed(1)+'×';
+$('#btn-voice-gen').onclick=async e=>{
+  const text=$('#voice-text').value.trim();if(!text)return toast('Tulis teks narasi dulu');
+  e.target.disabled=true;$('#voice-result').innerHTML='<p class="muted small">Membuat suara…</p>';
+  try{
+    const r=await fetch('/api/voice',{method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({text,engine:voiceOpt.engine,voice:voiceOpt.voice||undefined,speed:+$('#voice-speed').value})});
+    const j=await r.json();if(!r.ok)throw new Error(j.error);
+    $('#voice-result').innerHTML=`<audio controls src="${j.url}" style="width:100%"></audio>
+      <p class="muted small">${j.engine_used} · ${j.duration_s} detik · dibuat ${j.gen_time_s} detik · CC ${j.captions.length} baris</p>
+      <div class="cc-list">${j.captions.map(c=>`<div><span>${c.start.toFixed(1)}–${c.end.toFixed(1)}s</span>${esc(c.text)}</div>`).join('')}</div>`;
+  }catch(err){$('#voice-result').innerHTML='<p class="muted small">Gagal: '+esc(err.message)+'</p>'}
+  e.target.disabled=false;
+};
+$('#btn-voice-use').onclick=()=>{proj.voiceText=$('#voice-text').value.trim();proj.ccText=proj.voiceText;
+  proj.voiceEngine=voiceOpt.engine;proj.voiceName=voiceOpt.voice;proj.cc=true;apply();toast('Narasi + CC dipasang ke proyek');show('editor')};
+/* ===== Mesin AI ===== */
+async function loadAi(){
+  const el=$('#ai-list');el.innerHTML='<p class="muted small">Memeriksa mesin…</p>';
+  try{
+    const j=await (await fetch('/api/ai/status')).json();
+    el.innerHTML=j.engines.map(e=>`<div class="card ${aiEngine===e.id?'sel':''}"><strong>${esc(e.name)}</strong>
+      <small>${esc(e.note)}</small><small>Status: ${esc(e.status)} · Lisensi: ${esc(e.license)}</small>
+      <div class="row"><button class="btn ${aiEngine===e.id?'primary':''}" data-ai="${e.id}">${aiEngine===e.id?'Terpilih':'Pilih mesin ini'}</button>
+      ${e.url?`<a class="btn" href="${e.url}" target="_blank" rel="noopener" style="text-decoration:none">Unduh resmi</a>`:''}</div></div>`).join('');
+    el.querySelectorAll('[data-ai]').forEach(b=>b.onclick=()=>{aiEngine=b.dataset.ai;localStorage.setItem('astervideo-ai',aiEngine);loadAi();toast('Mesin AI: '+aiEngine)});
+  }catch{el.innerHTML='<p class="muted small">Backend belum jalan — status mesin butuh backend lokal.</p>'}
+}
 /* PWA */
 window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;$('#btn-install').hidden=false});
 $('#btn-install').onclick=async()=>{if(installEvt){installEvt.prompt();await installEvt.userChoice;$('#btn-install').hidden=true}};
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 fetch('/api/health').then(r=>r.json()).then(h=>{
-  $('#engine-note').textContent=h.bloodmotion?`Mesin render siap: Bloodmotion ${h.version} + FFmpeg di backend lokal.`:'Backend jalan, tetapi binary Bloodmotion belum ditemukan — lihat README.';
-}).catch(()=>{$('#engine-note').textContent='Mode offline / tanpa backend: editor tetap bisa dipakai, ekspor butuh backend lokal.'});
-apply();renderProjects();
-if(location.hash==='#editor')show('editor');
+  $('#engine-note').textContent=h.bloodmotion?`Bloodmotion ${h.version} siap · export 720p–4K`:'Backend jalan, Bloodmotion belum ditemukan';
+}).catch(()=>{$('#engine-note').textContent='Offline: editor bisa dipakai, ekspor butuh backend'});
+renderChatOpts();renderVoiceOpts();apply();renderProjects();
+const start=(location.hash||'#chat').slice(1);
+if(['chat','editor','download','voice','ai'].includes(start))show(start);
