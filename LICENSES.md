@@ -24,7 +24,30 @@ tetap terbuka dan pengguna boleh mengganti library LGPL.
   jniLibs, diekstrak Android) yang dipanggil backend sebagai proses,
   bukan ditaut ke kode AsterVideo; pengguna dapat menggantinya.
 - FreeType 2.13.3 untuk drawtext/CC: lisensi FreeType License (FTL).
-- Di PC, FFmpeg dipasang terpisah dari sistem (build LGPL distro).
+- Di PC, FFmpeg dipasang terpisah dari sistem (build LGPL distro). Di
+  Windows, tombol **Opsi unduh FFmpeg** (LGPL) mengunduh build resmi
+  BtbN/FFmpeg-Builds (tanpa GPL/nonfree) ke `tools/bin/` dengan verifikasi
+  SHA-256 dari digest rilis GitHub — tidak dibundel di repo.
+
+## Installer resmi dijalankan di terminal (bukan unduh binary sendiri)
+- **OpenCode** (MIT), **Kilo** (MIT), **Capy** (proprietari),
+  **Bloodmotion** (Apache-2.0), **Gemma** (Ollama, Gemma Terms), dan
+  **Wicara** (Ollama) dipasang dengan menjalankan **installer resmi**
+  masing-masing di shell/terminal perangkat atas klik pengguna
+  (`curl … | bash`, `npm install -g @kilocode/cli`, `./unduh-bloodmotion.sh`,
+  `ollama pull`). Backend tidak menyalin/membundel binary sendiri; lisensi,
+  checksum, dan ketentuan masing-masing tetap dari sumber resminya dan
+  output installer ditampilkan apa adanya.
+- **FFmpeg**: di Linux/Alpine/Termux lewat package manager resmi
+  (`apk add ffmpeg`, `apt-get install -y ffmpeg`, `pkg install -y`); di
+  Windows (opsional) build LGPL resmi BtbN/FFmpeg-Builds ke `tools/bin/`
+  dengan verifikasi SHA-256 bila digest rilis tersedia.
+- **Model TTS AsterTTS** (Arbo Apache-2.0, Tutur Apache-2.0, Supertonic
+  OpenRAIL-M) tetap murni opsi unduh dari sumber resmi (tautan di tab
+  Download / `./unduh-model.sh` AsterTTS); tidak diunduh otomatis.
+- Saat skill AsterTTS/CodeMotion disalin ke folder config OpenCode/Kilo/
+  Capy (`~/.config/<app>/skills/`), salinan `LICENSE` (LGPL-3.0) dan
+  `LICENSES.md` (atribusi pihak ketiga) ikut disalin ke tiap folder skill.
 
 ## Lainnya
 - Tidak ada lagu/aset berhak cipta pihak ketiga di repo ini; audio

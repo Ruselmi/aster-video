@@ -363,7 +363,69 @@ fn run_streaming(mut cmd: Command, jobs: &Jobs, id: &str, ffmpeg_total_us: f64) 
     if status.success() { Ok(buf) } else { Err(format!("keluar kode {}: {}", status.code().unwrap_or(-1), tail(&buf, 600))) }
 }
 
-fn render_local_ffmpeg(_cfg: &Cfg, jobs: &Jobs, id: &str, p: &Value, dir: &Path, film: &Path,
+// ---------- TinyDebug: DB JSON lokal untuk debugging ----------
+fn debug_db_path(cfg: &Cfg) -> PathBuf { cfg.root.join("debug").join("tinydb.json") }
+fn now_iso() -> String {
+    let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    format!("{}.{:03}Z", d.as_secs(), d.subsec_millis())
+}
+fn debug_log(cfg: &Cfg, scope: &str, level: &str, msg: &str, data: Value) {
+    let path = debug_db_path(cfg);
+    let mut db: Value = std::fs::read_to_string(&path).ok()
+        .and_then(|x| serde_json::from_str(&x).ok())
+        .filter(|v: &Value| v.get("events").and_then(|e| e.as_array()).is_some())
+        .unwrap_or_else(|| json!({"seq": 0, "events": []}));
+    let seq = db.get("seq").and_then(|x| x.as_u64()).unwrap_or(0) + 1;
+    if let Some(o) = db.as_object_mut() {
+        o.insert("seq".into(), json!(seq));
+        if let Some(ev) = o.get_mut("events").and_then(|e| e.as_array_mut()) {
+            ev.push(json!({"id": seq, "t": now_iso(), "scope": scope, "level": level,
+                "msg": msg.chars().take(300).collect::<String>(), "data": data}));
+            while ev.len() > 500 { ev.remove(0); }
+        }
+    }
+    if let Some(par) = path.parent() { let _ = std::fs::create_dir_all(par); }
+    let _ = std::fs::write(&path, serde_json::to_string(&db).unwrap_or_default());
+}
+
+// ---------- Auto upload video hasil render (multipart ke URL pilihan pengguna) ----------
+fn upload_file(url: &str, file: &Path, field: &str, token: &str) -> Value {
+    // Multipart/form-data disusun manual (ureq 2.12 tidak punya modul multipart).
+    let data = match std::fs::read(file) {
+        Ok(d) => d,
+        Err(e) => return json!({"ok": false, "url": url, "error": e.to_string()}),
+    };
+    let fname = file.file_name().map(|x| x.to_string_lossy().to_string()).unwrap_or_else(|| "video.mp4".into());
+    let boundary = format!("----astervideo{}", now36());
+    let mut body: Vec<u8> = Vec::with_capacity(data.len() + 512);
+    body.extend_from_slice(format!(
+        "--{}\r\nContent-Disposition: form-data; name=\"{}\"; filename=\"{}\"\r\nContent-Type: video/mp4\r\n\r\n",
+        boundary, field, fname).as_bytes());
+    body.extend_from_slice(&data);
+    body.extend_from_slice(format!("\r\n--{}--\r\n", boundary).as_bytes());
+    let mut req = ureq::post(url)
+        .set("Content-Type", &format!("multipart/form-data; boundary={}", boundary));
+    if !token.is_empty() {
+        let auth = if token.to_lowercase().starts_with("bearer ") { token.to_string() } else { format!("Bearer {}", token) };
+        req = req.set("Authorization", &auth);
+    }
+    match req.send_bytes(&body) {
+        Ok(r) => {
+            let status = r.status();
+            let text: String = r.into_string().unwrap_or_default();
+            json!({"ok": status < 400, "status": status, "url": url,
+                "response": text.chars().take(500).collect::<String>()})
+        }
+        Err(ureq::Error::Status(code, r)) => {
+            let text: String = r.into_string().unwrap_or_default();
+            json!({"ok": false, "status": code, "url": url,
+                "response": text.chars().take(500).collect::<String>()})
+        }
+        Err(e) => json!({"ok": false, "url": url, "error": e.to_string()}),
+    }
+}
+
+fn render_local_ffmpeg(cfg: &Cfg, jobs: &Jobs, id: &str, p: &Value, dir: &Path, film: &Path,
     w: u32, h: u32, dur: f64, caps: &[Value], has_voice: bool) -> Result<PathBuf, String> {
     // Render lokal HP/PC tanpa Bloodmotion (Bloodmotion tidak ada build Android):
     // latar gradien lavfi + drawtext judul/sub/CC + transisi fade/slide/zoom sederhana.
@@ -392,11 +454,32 @@ fn render_local_ffmpeg(_cfg: &Cfg, jobs: &Jobs, id: &str, p: &Value, dir: &Path,
     vf.push_str(&format!(",{}", fade));
     let audio_file = if has_voice { film.join("narasi.wav") } else { film.join("nada.wav") };
     let has_audio = audio_file.exists();
-    let mut args: Vec<String> = vec!["-y".into(), "-progress".into(), "pipe:1".into(), "-nostats".into(),
-        "-f".into(), "lavfi".into(), "-i".into(),
-        format!("gradients=s={}x{}:d={:.2}:r=30:c0=0x7c5cff:c1=0xff4d6d:c2=0x120a24:c3=0x2a1650", w, h, dur)];
-    if has_audio { args.push("-i".into()); args.push(audio_file.to_string_lossy().to_string()); }
-    args.extend(["-vf".into(), vf, "-c:v".into(), "mpeg4".into(), "-q:v".into(), "3".into(),
+    let media_name = s(p, "media");
+    let media = if media_name.is_empty() { None } else { safe_upload(cfg, media_name) };
+    let mut args: Vec<String> = vec!["-y".into(), "-progress".into(), "pipe:1".into(), "-nostats".into()];
+    let vf_media;
+    if let Some(m) = &media {
+        // Klip video/foto galeri pengguna jadi latar (cover ke W x H).
+        let mstr = m.to_string_lossy().to_string();
+        let lower = mstr.to_lowercase();
+        let is_img = [".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"].iter().any(|e| lower.ends_with(e));
+        if is_img {
+            args.extend(["-loop".into(), "1".into(), "-t".into(), format!("{:.2}", dur), "-i".into(), mstr]);
+        } else {
+            args.extend(["-stream_loop".into(), "-1".into(), "-i".into(), mstr]);
+        }
+        if has_audio { args.push("-i".into()); args.push(audio_file.to_string_lossy().to_string()); }
+        args.extend(["-map".into(), "0:v:0".into()]);
+        if has_audio { args.extend(["-map".into(), "1:a:0".into()]); }
+        args.extend(["-t".into(), format!("{:.2}", dur)]);
+        vf_media = format!("scale={}:{}:force_original_aspect_ratio=increase,crop={}:{},{}", w, h, w, h, vf);
+    } else {
+        args.extend(["-f".into(), "lavfi".into(), "-i".into(),
+            format!("gradients=s={}x{}:d={:.2}:r=30:c0=0x7c5cff:c1=0xff4d6d:c2=0x120a24:c3=0x2a1650", w, h, dur)]);
+        if has_audio { args.push("-i".into()); args.push(audio_file.to_string_lossy().to_string()); }
+        vf_media = vf.clone();
+    }
+    args.extend(["-vf".into(), vf_media, "-c:v".into(), "mpeg4".into(), "-q:v".into(), "3".into(),
         "-pix_fmt".into(), "yuv420p".into(), "-r".into(), "30".into()]);
     if has_audio { args.extend(["-c:a".into(), "aac".into(), "-b:a".into(), "128k".into(), "-shortest".into()]); }
     args.push(out.to_string_lossy().to_string());
@@ -470,8 +553,20 @@ fn render_job(cfg: Cfg, jobs: Jobs, id: String, mut p: Value) -> Result<(), Stri
         }
     };
     let bytes = std::fs::metadata(&out).map(|m| m.len()).unwrap_or(0);
-    job_set(&jobs, &id, json!({"progress": 100, "status": "done",
+    job_set(&jobs, &id, json!({"progress": 100,
         "url": format!("/renders/{}/astervideo.mp4", id), "bytes": bytes}));
+    if let Some(up) = p.get("autoUpload").filter(|u| !s(u, "url").is_empty()) {
+        let url = s(up, "url").to_string();
+        let token = s(up, "token").to_string();
+        let field = { let f0 = s(up, "field"); if f0.is_empty() { "file".to_string() } else { f0.to_string() } };
+        job_set(&jobs, &id, json!({"message": "Selesai — mengunggah otomatis…"}));
+        let res = upload_file(&url, &out, &field, &token);
+        let ok = res.get("ok").and_then(|x| x.as_bool()).unwrap_or(false);
+        debug_log(&cfg, "upload", if ok { "info" } else { "error" }, &format!("auto upload {}", url),
+            json!({"job": id, "status": res.get("status").cloned().unwrap_or(Value::Null), "ok": ok}));
+        job_set(&jobs, &id, json!({"upload": res}));
+    }
+    job_set(&jobs, &id, json!({"status": "done"}));
     Ok(())
 }
 
@@ -1092,184 +1187,101 @@ fn verify_bin(bin: &Path, arg: &str) -> (bool, String) {
         Err(e) => (false, format!("tidak bisa dijalankan di perangkat ini: {}", e)),
     }
 }
-fn github_asset(repo: &str, asset: &str) -> Result<(String, String, String), String> {
-    // (tag, url unduh, sha256 resmi dari digest GitHub)
-    let v = http_get_json(&format!("https://api.github.com/repos/{}/releases/latest", repo))?;
-    let tag = v.get("tag_name").and_then(|x| x.as_str()).unwrap_or("").to_string();
-    for a in v.get("assets").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
-        if a.get("name").and_then(|x| x.as_str()) == Some(asset) {
-            let url = a.get("browser_download_url").and_then(|x| x.as_str()).unwrap_or("").to_string();
-            let sha = a.get("digest").and_then(|x| x.as_str()).unwrap_or("")
-                .trim_start_matches("sha256:").to_string();
-            return Ok((tag, url, sha));
+fn shell_run(dir: &Path, cmd: &str) -> (bool, Option<i32>, String) {
+    let sh = if Path::new("/system/bin/sh").exists() { "/system/bin/sh" } else { "sh" };
+    match Command::new(sh).arg("-c").arg(cmd)
+        .current_dir(dir)
+        .env("HOME", home_dir())
+        .env("TERM", "dumb")
+        .output() {
+        Ok(o) => {
+            let mut text = String::from_utf8_lossy(&o.stdout).to_string();
+            text.push_str(&String::from_utf8_lossy(&o.stderr));
+            (o.status.success(), o.status.code(), text)
         }
+        Err(e) => (false, None, format!("shell: {}", e)),
     }
-    Err(format!("aset {} tidak ada di rilis terbaru {}", asset, repo))
 }
-fn install_github_tarball(cfg: &Cfg, id: &str, repo: &str, asset: &str, bin_name: &str) -> Result<Value, String> {
-    let (tag, url, sha) = github_asset(repo, asset)?;
-    let dir = cfg.root.join("tools").join(id);
-    let archive = dir.join(asset);
-    let bytes = download_file(&url, &archive)?;
-    let got = sha256_file(&archive);
-    if !sha.is_empty() && got != sha {
-        let _ = std::fs::remove_file(&archive);
-        return Err(format!("checksum {} tidak cocok (resmi {}, dapat {}) — unduhan dibuang", asset, &sha[..16.min(sha.len())], &got[..16.min(got.len())]));
+fn pkg_install_cmd(pkg: &str) -> Option<String> {
+    if Path::new("/etc/alpine-release").exists() || which("apk").is_some() {
+        return Some(format!("apk add --no-cache {}", pkg));
     }
-    let out = dir.join("isi");
-    let _ = std::fs::remove_dir_all(&out);
-    extract_targz(&archive, &out)?;
-    let src = find_file(&out, bin_name).ok_or(format!("binary {} tidak ditemukan di {}", bin_name, asset))?;
-    let bin_dir = cfg.root.join("tools/bin");
-    std::fs::create_dir_all(&bin_dir).map_err(|e| e.to_string())?;
-    let dest = bin_dir.join(bin_name);
-    std::fs::copy(&src, &dest).map_err(|e| e.to_string())?;
-    chmod755(&dest);
-    let (ok, ver) = verify_bin(&dest, "--version");
-    Ok(json!({"ok": true, "id": id, "versi": tag, "bytes": bytes, "sha256": got,
-        "path": dest.to_string_lossy(), "jalan": ok, "versiOutput": ver,
-        "catatan": if ok { "Terpasang dan jalan di perangkat ini." } else { "Binary terpasang, tetapi belum bisa dijalankan di perangkat ini (lihat versiOutput). Di HP Android binary Linux musl bisa ditolak sistem; pakai di PC/Termux bila begitu." }}))
-}
-fn arch_asset() -> Result<&'static str, String> {
-    match std::env::consts::ARCH {
-        "x86_64" => Ok("x64"),
-        "aarch64" => Ok("arm64"),
-        other => Err(format!("arsitektur {} tidak punya build resmi (hanya x64/arm64)", other)),
-    }
+    if which("apt-get").is_some() { return Some(format!("apt-get install -y {}", pkg)); }
+    if which("pkg").is_some() { return Some(format!("pkg install -y {}", pkg)); }
+    if which("dnf").is_some() { return Some(format!("dnf install -y {}", pkg)); }
+    if which("pacman").is_some() { return Some(format!("pacman -S --noconfirm {}", pkg)); }
+    if which("brew").is_some() { return Some(format!("brew install {}", pkg)); }
+    None
 }
 fn install_tool(cfg: &Cfg, id: &str) -> Result<Value, String> {
-    match id {
-        "opencode" => {
-            let asset = if is_android() {
-                format!("opencode-linux-{}-musl.tar.gz", arch_asset()?)
-            } else {
-                format!("opencode-linux-{}.tar.gz", arch_asset()?)
-            };
-            let mut v = install_github_tarball(cfg, id, "anomalyco/opencode", &asset, "opencode")?;
-            // Begitu OpenCode terpasang: skill + MCP otomatis.
-            v["integrasi"] = install_ai_integrations(cfg);
-            Ok(v)
+    // Tombol "Install … di app ini" menjalankan installer RESMI di terminal/shell
+    // perangkat (Alpine/apt/Termux/PC). Aplikasi tidak mengunduh binary sendiri:
+    // skrip resmi yang memasang, output-nya ditampilkan apa adanya.
+    if id == "ffmpeg" {
+        if let Some(p) = ffmpeg_bin() {
+            let (ok, ver) = verify_bin(&p, "-version");
+            return Ok(json!({"ok": true, "id": id, "sudahAda": true, "path": p.to_string_lossy(),
+                "jalan": ok, "versiOutput": ver, "catatan": "FFmpeg sudah terpasang di sistem ini."}));
         }
-        "kilo" => {
-            // Paket npm resmi @kilocode/cli-linux-<arch>: tarball berisi binary kilo.
-            let pkg = format!("@kilocode/cli-linux-{}", arch_asset()?);
-            let meta = http_get_json(&format!("https://registry.npmjs.org/{}/latest",
-                pkg.replace('/', "%2f")))?;
-            let tarball = meta.pointer("/dist/tarball").and_then(|x| x.as_str())
-                .ok_or("tarball Kilo tidak ditemukan di npm")?.to_string();
-            let version = meta.get("version").and_then(|x| x.as_str()).unwrap_or("").to_string();
-            let dir = cfg.root.join("tools/kilo");
-            let archive = dir.join("kilo.tgz");
-            let bytes = download_file(&tarball, &archive)?;
-            let out = dir.join("isi");
-            let _ = std::fs::remove_dir_all(&out);
-            extract_targz(&archive, &out)?;
-            let src = find_file(&out, "kilo").ok_or("binary kilo tidak ditemukan di paket npm")?;
-            let bin_dir = cfg.root.join("tools/bin");
-            std::fs::create_dir_all(&bin_dir).map_err(|e| e.to_string())?;
-            let dest = bin_dir.join("kilo");
-            std::fs::copy(&src, &dest).map_err(|e| e.to_string())?;
-            chmod755(&dest);
-            let (ok, ver) = verify_bin(&dest, "--version");
-            let mut v = json!({"ok": true, "id": id, "versi": version, "bytes": bytes,
-                "sha256": sha256_file(&archive), "path": dest.to_string_lossy(),
-                "jalan": ok, "versiOutput": ver});
-            v["integrasi"] = install_ai_integrations(cfg);
-            Ok(v)
-        }
-        "capy" => {
-            if let Some(p) = which("capy").or_else(|| which("dock")) {
-                let (ok, ver) = verify_bin(&p, "dock");
-                return Ok(json!({"ok": true, "id": id, "sudahAda": true, "path": p.to_string_lossy(),
-                    "jalan": ok, "versiOutput": ver, "catatan": "Capy sudah terpasang; login/pairing tetap oleh pengguna (capy dock)."}));
-            }
-            if is_android() {
-                return Err("Capy Dock CLI resmi hanya Linux glibc/macOS/Windows — tidak ada build Android, jadi tidak bisa dipasang di HP ini. Pasang di PC lewat tombol ini di AsterVideo PC; di HP pakai OpenCode/Kilo/generator lokal.".into());
-            }
-            // Installer resmi Capy (memeriksa checksum sendiri, menolak root).
-            let script = cfg.root.join("tools/capy-install.sh");
-            download_file("https://downloads.capy.ai/stable/dock/install.sh", &script)?;
-            let o = Command::new("sh").arg(&script).env("HOME", home_dir()).output()
-                .map_err(|e| format!("installer Capy: {}", e))?;
-            let text = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-            if !o.status.success() {
-                return Err(format!("installer Capy gagal: {}", tail(&text, 400)));
-            }
-            let p = which("capy").ok_or("installer Capy selesai tetapi binary capy tidak ditemukan")?;
-            let mut v = json!({"ok": true, "id": id, "path": p.to_string_lossy(),
-                "catatan": "Terpasang. Jalankan `capy dock` di Terminal untuk login/pairing akunmu."});
-            v["integrasi"] = install_ai_integrations(cfg);
-            Ok(v)
-        }
-        "bloodmotion" => {
-            if is_android() {
-                return Err("Bloodmotion tidak ada build Android — di HP render memakai FFmpeg lokal yang sudah dibundel. Install Bloodmotion lewat tombol ini di AsterVideo PC (Linux/macOS).".into());
-            }
-            let (file, sha) = match (std::env::consts::OS, std::env::consts::ARCH) {
-                ("linux", "x86_64") => ("bloodmotion-0.5.0-linux-x86_64.tar.gz", "1089797b9d43df5fc242bb8ad3edf863209f16d5238208325377248e1626b206"),
-                ("linux", "aarch64") => ("bloodmotion-0.5.0-linux-arm64.tar.gz", "a422944e7c72cf60c61e78f0c7e318bc41b6d5dfcf22724cc1668d536788a8d0"),
-                ("macos", "aarch64") => ("bloodmotion-0.5.0-macos-arm64.tar.gz", "1d1abf40f1056cdce9d413f9d39bedf86c0adf9c387e4d93b3314d3caa5c393b"),
-                (os, arch) => return Err(format!("Bloodmotion 0.5.0 tidak ada build {}-{} di jalur ini", os, arch)),
-            };
-            let dir = cfg.root.join("tools");
-            let archive = dir.join(file);
-            let bytes = download_file(&format!(
-                "https://github.com/bikinmotion/bloodmotion/releases/download/v0.5.0/{}", file), &archive)?;
-            let got = sha256_file(&archive);
-            if got != sha { let _ = std::fs::remove_file(&archive); return Err("checksum Bloodmotion tidak cocok — unduhan dibuang".into()); }
-            let out = dir.join("bloodmotion");
-            let _ = std::fs::remove_dir_all(&out);
-            extract_targz(&archive, &out)?;
-            let bin = find_file(&out, "bloodmotion").ok_or("binary bloodmotion tidak ditemukan")?;
-            chmod755(&bin);
-            let (ok, ver) = verify_bin(&bin, "--version");
-            Ok(json!({"ok": true, "id": id, "versi": "0.5.0", "bytes": bytes, "sha256": got,
-                "path": bin.to_string_lossy(), "jalan": ok, "versiOutput": ver,
-                "catatan": "Terpasang di tools/bloodmotion. Mulai ulang backend agar render memakai Bloodmotion."}))
-        }
-        "ffmpeg" => {
-            match ffmpeg_bin() {
-                Some(p) => {
-                    let (ok, ver) = verify_bin(&p, "-version");
-                    Ok(json!({"ok": true, "id": id, "sudahAda": true, "path": p.to_string_lossy(),
-                        "jalan": ok, "versiOutput": ver,
-                        "catatan": if is_android() { "FFmpeg LGPL sudah dibundel di APK dan jalan di HP ini — tidak perlu install." } else { "FFmpeg sudah terpasang di sistem ini." }}))
-                }
-                None => Err("FFmpeg belum ada. Di APK seharusnya terbundel; di PC pasang lewat paket sistem (sudo apt install ffmpeg) lalu klik lagi untuk verifikasi — AsterVideo tidak membundel build GPL.".into()),
-            }
-        }
-        "astervideo-linux" => {
-            // Unduh installer Linux rilis resmi ke downloads/ (bukan buka situs).
-            let v = http_get_json("https://api.github.com/repos/Ruselmi/aster-video/releases/tags/v0.2.0-linux")?;
-            let mut done = vec![];
-            for a in v.get("assets").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
-                let name = a.get("name").and_then(|x| x.as_str()).unwrap_or("");
-                if name.ends_with(".deb") || name.ends_with(".tar.zst") {
-                    let url = a.get("browser_download_url").and_then(|x| x.as_str()).unwrap_or("");
-                    let dest = cfg.downloads.join(name);
-                    let bytes = download_file(url, &dest)?;
-                    done.push(json!({"file": name, "bytes": bytes, "url": format!("/downloads/{}", name),
-                        "sha256": sha256_file(&dest)}));
-                }
-            }
-            if done.is_empty() { return Err("aset installer Linux tidak ditemukan di rilis v0.2.0-linux".into()); }
-            Ok(json!({"ok": true, "id": id, "files": done,
-                "catatan": "Installer terunduh ke folder downloads AsterVideo. Di Linux: sudo apt install ./astervideo_*.deb"}))
-        }
-        "gemma" | "wicara" => {
-            // Model via Ollama lokal bila ada; tanpa Ollama jujur, bukan buka situs.
-            let model = if id == "gemma" { "gemma3:270m-it-qat" } else { "wicara" };
-            if id == "gemma" {
-                return Err("Gemma 3 270M gated: ketentuan Google harus diterima akunmu sendiri, bobot tidak boleh diunduhkan diam-diam. Setelah diterima, pasang Ollama lalu: ollama pull gemma3:270m-it-qat".into());
-            }
-            let _ = model;
-            Err("Wicara GGUF diunduh dari Hugging Face resmi lalu dijalankan Ollama/llama.cpp; belum ada jalur unduh otomatis yang terverifikasi checksum di sini, jadi tidak pura-pura install.".into())
-        }
-        other => Err(format!("alat {} tidak dikenal", other)),
     }
+    if id == "astervideo-linux" {
+        let v = http_get_json("https://api.github.com/repos/Ruselmi/aster-video/releases/tags/v0.2.0-linux")?;
+        let mut done = vec![];
+        for a in v.get("assets").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
+            let name = a.get("name").and_then(|x| x.as_str()).unwrap_or("");
+            if name.ends_with(".deb") || name.ends_with(".tar.zst") {
+                let url = a.get("browser_download_url").and_then(|x| x.as_str()).unwrap_or("");
+                let dest = cfg.downloads.join(name);
+                let bytes = download_file(url, &dest)?;
+                done.push(json!({"file": name, "bytes": bytes, "url": format!("/downloads/{}", name),
+                    "sha256": sha256_file(&dest)}));
+            }
+        }
+        if done.is_empty() { return Err("aset installer Linux tidak ditemukan di rilis v0.2.0-linux".into()); }
+        return Ok(json!({"ok": true, "id": id, "files": done,
+            "catatan": "Installer resmi terunduh ke folder downloads AsterVideo. Di Linux: sudo apt install ./astervideo_*.deb"}));
+    }
+    let cmd = match id {
+        "opencode" => "curl -fsSL https://opencode.ai/install | bash".to_string(),
+        "kilo" => "npm install -g @kilocode/cli".to_string(),
+        "capy" => "curl -fsSL https://downloads.capy.ai/stable/dock/install.sh | sh".to_string(),
+        "bloodmotion" => format!("sh '{}'", cfg.root.join("unduh-bloodmotion.sh").display()),
+        "ffmpeg" => pkg_install_cmd("ffmpeg").ok_or(
+            "FFmpeg belum ada dan package manager (apk/apt/pkg/dnf/pacman/brew) tidak ditemukan — pasang manual dari https://ffmpeg.org/download.html")?,
+        "gemma" => "ollama pull gemma3:270m-it-qat".to_string(),
+        "wicara" => "ollama pull wicara".to_string(),
+        other => return Err(format!("alat {} tidak dikenal", other)),
+    };
+    let (ok, code, text) = shell_run(&cfg.root, &cmd);
+    let bin = match id {
+        "opencode" => which("opencode"),
+        "kilo" => which("kilo"),
+        "capy" => which("capy").or_else(|| which("dock")),
+        "bloodmotion" => which("bloodmotion").or_else(|| {
+            let p = cfg.root.join("tools/bloodmotion/bloodmotion/bloodmotion");
+            if p.exists() { Some(p) } else { None }
+        }),
+        "ffmpeg" => ffmpeg_bin(),
+        _ => None,
+    };
+    let (jalan, versi_out) = match &bin {
+        Some(p) => verify_bin(p, if id == "ffmpeg" { "-version" } else { "--version" }),
+        None => (ok, String::new()),
+    };
+    if !ok && bin.is_none() {
+        return Err(format!("Installer resmi {} gagal (kode {:?}): {}", id, code, tail(&text, 600)));
+    }
+    let mut v = json!({
+        "ok": ok, "id": id, "sudahAda": false,
+        "perintah": cmd, "code": code,
+        "output": tail(&text, 1500),
+        "jalan": jalan, "versiOutput": versi_out,
+        "catatan": format!("Installer resmi dijalankan di terminal perangkat, bukan unduh binary oleh app. $ {}", cmd)
+    });
+    if id == "opencode" || id == "kilo" { v["integrasi"] = install_ai_integrations(cfg); }
+    Ok(v)
 }
 
-// ---------- HTTP ----------
 fn pct_decode(t: &str) -> String {
     let bytes = t.as_bytes();
     let mut out: Vec<u8> = vec![];
@@ -1504,6 +1516,27 @@ fn handle(cfg: Cfg, jobs: Jobs, mut stream: TcpStream) {
                 Err(e) => send_err(&mut stream, 500, &format!("terminal: {}", e)),
             }
         }
+        (_, "/api/debug") => {
+            let limit: usize = query.get("limit").and_then(|x| x.parse().ok()).unwrap_or(200).min(500);
+            let scope = query.get("scope").cloned().unwrap_or_default();
+            let db: Value = std::fs::read_to_string(debug_db_path(&cfg)).ok()
+                .and_then(|x| serde_json::from_str(&x).ok())
+                .unwrap_or_else(|| json!({"seq": 0, "events": []}));
+            let all: Vec<Value> = db.get("events").and_then(|e| e.as_array()).cloned().unwrap_or_default();
+            let filtered: Vec<Value> = if scope.is_empty() { all } else {
+                all.into_iter().filter(|e| s(e, "scope") == scope).collect()
+            };
+            let start = filtered.len().saturating_sub(limit);
+            send_json(&mut stream, 200, &json!({"total": filtered.len(),
+                "seq": db.get("seq").cloned().unwrap_or(json!(0)),
+                "events": filtered[start..].to_vec()}));
+        }
+        ("POST", "/api/debug/clear") => {
+            let dp = debug_db_path(&cfg);
+            if let Some(par) = dp.parent() { let _ = std::fs::create_dir_all(par); }
+            let _ = std::fs::write(&dp, "{\"seq\":0,\"events\":[]}");
+            send_json(&mut stream, 200, &json!({"ok": true}));
+        }
         ("POST", "/api/chat") => send_json(&mut stream, 200, &chat_generate(&body)),
         ("POST", "/api/chat/plan") => send_json(&mut stream, 200, &chat_plan(&body)),
         (_, "/api/upgrader/status") => send_json(&mut stream, 200, &upgrader_status(&cfg)),
@@ -1633,8 +1666,12 @@ fn handle(cfg: Cfg, jobs: Jobs, mut stream: TcpStream) {
               m.insert(id.clone(),
                 json!({"id": id, "status": "rendering", "progress": 2, "message": "Antre…"})); }
             let (c, j, i) = (cfg.clone(), jobs.clone(), id.clone());
+            debug_log(&cfg, "render", "info", "render mulai",
+                json!({"job": id, "ratio": s(&p, "ratio"), "quality": s(&p, "quality"),
+                    "title": s(&p, "title"), "media": s(&p, "media"), "bloodmotion": cfg.bin.is_some()}));
             std::thread::spawn(move || {
-                if let Err(e) = render_job(c, j.clone(), i.clone(), p) {
+                if let Err(e) = render_job(c.clone(), j.clone(), i.clone(), p) {
+                    debug_log(&c, "render", "error", &e, json!({"job": i}));
                     job_set(&j, &i, json!({"status": "error", "error": e}));
                 }
             });

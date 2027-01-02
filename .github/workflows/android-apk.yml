@@ -142,7 +142,7 @@ jobs:
       - name: Rilis APK
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          NOTES="Perbaikan: tombol Install benar-benar menginstall di dalam app (OpenCode/Kilo/Bloodmotion/FFmpeg/installer Linux unduh resmi+checksum+status), situs hanya tautan sekunder. APK debug/test-signed LGPL-3.0, jalan langsung di HP tanpa laptop: backend Rust + FFmpeg LGPL (build sendiri, tanpa GPL/nonfree) dibundel arm64-v8a + armeabi-v7a, terminal shell asli di app, render lokal FFmpeg + CC (Bloodmotion tidak ada build Android, jadi mesin render HP adalah FFmpeg; backend PC hanya opsi). Pilih arm64-v8a untuk HP modern, armeabi-v7a untuk 32-bit, atau universal."
+          NOTES="AsterVideo APK v0.2.1 (debug/test-signed, LGPL-3.0) — jalan langsung di HP tanpa laptop: backend Rust + FFmpeg LGPL (build sendiri, tanpa GPL/nonfree) dibundel untuk arm64-v8a dan armeabi-v7a, terminal shell asli, render lokal FFmpeg + CC. Update: backend Rust dan Node setara (Think Mode/chat/plan, terminal, antrean, Package Upgrader, install tool lewat installer resmi di terminal), render lokal FFmpeg tanpa Bloodmotion, klip media galeri di editor, auto upload video setelah render (multipart + Bearer), dan TinyDebug (debug/tinydb.json + /api/debug). Pilih arm64-v8a untuk HP modern, armeabi-v7a untuk 32-bit, atau universal."
           if gh release view v0.2.1-apk >/dev/null 2>&1; then
             gh release upload v0.2.1-apk dist/* --clobber
             gh release edit v0.2.1-apk --notes "$NOTES"

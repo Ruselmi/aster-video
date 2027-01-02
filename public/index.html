@@ -28,6 +28,7 @@
     <button class="side-link" data-go="voice">Voice Gen</button>
     <button class="side-link" data-go="terminal">Terminal</button>
     <button class="side-link" data-go="upgrade">Package Upgrader</button>
+    <button class="side-link" data-go="debug">Debug (TinyDebug)</button>
     <h3>Tampilan</h3>
     <button class="side-link" id="btn-mode" aria-pressed="false">☀ Mode terang</button>
     <h3>Warna dinamis</h3>
@@ -102,26 +103,31 @@
     </div>
     <div class="cards" id="tool-downloads">
       <div class="card dl-first"><strong>1 · OpenCode CLI</strong>
-        <small>Agent coding MIT — unduh pertama, provider bebas/Ollama lokal.</small>
+        <small>Agent coding MIT — tombol Install menjalankan installer resmi OpenCode di terminal perangkat (Linux/Alpine/Termux).</small>
         <code>curl -fsSL https://opencode.ai/install | bash</code>
         <div class="row"><button class="btn primary" data-install="opencode">Install OpenCode di app ini</button><a class="muted small" href="https://opencode.ai" target="_blank" rel="noopener">situs resmi ↗</a>
         <span class="muted small" data-tool-status="opencode">memeriksa…</span></div></div>
       <div class="card"><strong>2 · Capy (Particle-1)</strong>
-        <small>Proprietari, tidak dibundel — unduh Desktop GUI / Dock CLI resmi, login sendiri.</small>
+        <small>Proprietari, tidak dibundel — tombol Install menjalankan installer resmi Capy Dock di terminal; login tetap milikmu.</small>
         <div class="row"><button class="btn primary" data-install="capy">Install Capy Dock CLI</button><a class="muted small" href="https://capy.ai" target="_blank" rel="noopener">situs resmi ↗</a>
         <span class="muted small" data-tool-status="capy">memeriksa…</span></div></div>
       <div class="card"><strong>2b · Kilo Code CLI</strong>
-        <small>MIT — paket npm resmi @kilocode/cli, Auto Free.</small>
+        <small>MIT — tombol Install menjalankan installer resmi npm <code>@kilocode/cli</code> di terminal perangkat.</small>
         <div class="row"><button class="btn primary" data-install="kilo">Install Kilo di app ini</button><a class="muted small" href="https://kilo.ai" target="_blank" rel="noopener">situs resmi ↗</a>
         <span class="muted small" data-tool-status="kilo">memeriksa…</span></div></div>
       <div class="card"><strong>3 · Bloodmotion (mesin render)</strong>
-        <small>Apache-2.0, CLI resmi untuk Linux/Windows/macOS — tidak ada build Android, jadi di HP render memakai FFmpeg lokal. Di PC: <code>./unduh-bloodmotion.sh</code>.</small>
+        <small>Apache-2.0, CLI resmi Linux/Windows/macOS — tidak ada build Android. Tombol Install menjalankan <code>./unduh-bloodmotion.sh</code> resmi (SHA-256 diverifikasi) di terminal.</small>
         <div class="row"><button class="btn primary" data-install="bloodmotion">Install Bloodmotion</button><a class="muted small" href="https://github.com/bikinmotion/bloodmotion/releases" target="_blank" rel="noopener">rilis resmi ↗</a>
         <span class="muted small" data-tool-status="bloodmotion">memeriksa…</span></div></div>
       <div class="card"><strong>4 · FFmpeg (alat video)</strong>
-        <small>LGPL — di APK sudah dibundel dan jalan langsung di HP. Di PC dipasang terpisah: <code>sudo apt install ffmpeg</code>.</small>
+        <small>LGPL — di APK sudah dibundel. Di Linux/Alpine tombol Install menjalankan package manager resmi (<code>apk add ffmpeg</code> / <code>apt-get install -y ffmpeg</code>); di Windows mengunduh build LGPL resmi BtbN.</small>
         <div class="row"><button class="btn primary" data-install="ffmpeg">Install / cek FFmpeg</button><a class="muted small" href="https://ffmpeg.org/download.html" target="_blank" rel="noopener">situs resmi ↗</a>
         <span class="muted small" data-tool-status="ffmpeg">memeriksa…</span></div></div>
+      <div class="card"><strong>4b · Model TTS AsterTTS (opsi unduh)</strong>
+        <small>Arbo (Apache-2.0), Tutur Nina/Omar (Apache-2.0), Supertonic 3 (OpenRAIL-M) terikat lisensi pihak ketiga — tidak dibundel dan tidak diunduh otomatis. Unduh dari sumber resmi, simpan di folder <code>model-arbo/</code>, <code>model-tutur/</code>, <code>model/</code> milik AsterTTS (atau jalankan <code>./unduh-model.sh</code> di repo AsterTTS).</small>
+        <div class="row"><a class="btn" href="https://huggingface.co/arbo-team/arbo-nano-sam-24k" target="_blank" rel="noopener">Arbo ↗</a>
+        <a class="btn" href="https://huggingface.co/arbo-team/arbotts-nina-v3" target="_blank" rel="noopener">Tutur ↗</a>
+        <a class="btn" href="https://huggingface.co/supertone-oss-archive/supertonic-3" target="_blank" rel="noopener">Supertonic ↗</a></div></div>
       <div class="card"><strong>5 · AsterVideo Linux kecil</strong>
         <small>Installer .deb + portable tar.zst ramping di rilis GitHub; komponen besar diunduh saat pertama jalan.</small>
         <div class="row"><button class="btn primary" data-install="astervideo-linux">Unduh installer Linux ke app</button><a class="muted small" href="https://github.com/Ruselmi/aster-video/releases" target="_blank" rel="noopener">rilis ↗</a><span class="muted small" data-tool-status="astervideo-linux"></span></div></div>
@@ -213,6 +219,21 @@ Ketik perintah lalu Jalankan. Contoh: ls, ffmpeg -version, uname -a
   </section>
 
   <!-- ===== Editor Mode ===== -->
+  <!-- ===== Debug (TinyDebug: DB JSON lokal) ===== -->
+  <section id="view-debug" class="view">
+    <header class="topbar"><div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><path d="M8 9c0-2.2 1.8-4 4-4s4 1.8 4 4v6c0 2.2-1.8 4-4 4s-4-1.8-4-4z" fill="none" stroke="#fff" stroke-width="2"/><path d="M4 12h4m8 0h4M5 7l3 2m8 6 3 2M5 17l3-2m8-6 3-2" stroke="#fff" stroke-width="2" stroke-linecap="round"/></svg></span>
+      <div><strong>Debug</strong><small>TinyDebug · DB JSON lokal (debug/tinydb.json)</small></div></div>
+      <button class="iconbtn" id="btn-sidebar-debug" aria-label="Buka menu" onclick="document.getElementById('btn-sidebar').click()">☰</button></header>
+    <p class="muted small">Log request API, engine render, FFmpeg, Voice Gen, dan auto upload — disimpan ring-buffer 500 entri di <code>debug/tinydb.json</code>.</p>
+    <div class="row"><button class="btn primary" id="btn-debug-refresh">Muat ulang log</button>
+      <button class="btn" id="btn-debug-clear">Bersihkan</button>
+      <select id="debug-scope" aria-label="Filter scope" style="min-height:44px">
+        <option value="">Semua scope</option><option>http</option><option>render</option>
+        <option>ffmpeg</option><option>upload</option><option>api</option><option>voice</option>
+      </select></div>
+    <div id="debug-list" class="cards"></div>
+  </section>
+
   <section id="view-editor" class="view">
     <header class="editor-top">
       <button class="iconbtn" id="btn-back" aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
@@ -221,6 +242,8 @@ Ketik perintah lalu Jalankan. Contoh: ls, ffmpeg -version, uname -a
     </header>
     <div class="stage">
       <div class="preview theme-ungu" id="preview">
+        <video class="pv-media" id="pv-media-vid" muted loop playsinline hidden></video>
+        <img class="pv-media" id="pv-media-img" alt="" hidden>
         <div class="pv-glow"></div>
         <div class="pv-badge" id="pv-badge">BARU</div>
         <div class="pv-sticker" id="pv-sticker"></div>
@@ -249,6 +272,7 @@ Ketik perintah lalu Jalankan. Contoh: ls, ffmpeg -version, uname -a
       <button data-panel="cc"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 11h6M7 15h10" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>CC</button>
       <button data-panel="transisi"><svg viewBox="0 0 24 24"><path d="M4 7h9M4 12h13M4 17h7M17 5l4 7-4 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Transisi</button>
       <button data-panel="stiker"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="9" cy="10" r="1.4"/><circle cx="15" cy="10" r="1.4"/><path d="M8.5 14.5c1 1.4 6 1.4 7 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>Stiker</button>
+      <button data-panel="media"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M10 9.5v5l4.5-2.5z"/></svg>Media</button>
       <button data-panel="efek"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>Efek</button>
       <button data-panel="audio"><svg viewBox="0 0 24 24"><path d="M9 18V6l10-2v12" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/></svg>Audio</button>
       <button data-panel="ai"><svg viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7V4m-4 9h.01M16 13h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>AI</button>
@@ -271,6 +295,11 @@ Ketik perintah lalu Jalankan. Contoh: ls, ffmpeg -version, uname -a
   <label class="muted small">Resolusi</label>
   <div class="chips" id="export-quality"></div>
   <div class="export-meta" id="export-meta"></div>
+  <label class="muted small">Auto upload video setelah render (opsional)</label>
+  <div class="field"><label for="export-upload-url">URL tujuan upload (multipart POST field "file")</label>
+    <input id="export-upload-url" type="url" placeholder="https://contoh.com/upload"></div>
+  <div class="field"><label for="export-upload-token">Token (opsional, dikirim sebagai Bearer)</label>
+    <input id="export-upload-token" type="password" placeholder="token" autocomplete="off"></div>
   <button class="btn primary big" id="export-render">Render sekarang</button>
   <div id="export-result"></div>
 </dialog>

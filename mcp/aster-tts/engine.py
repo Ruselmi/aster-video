@@ -48,7 +48,10 @@ MODEL_FILES = {  # supertonic (sherpa-onnx)
 }
 
 VOICES = [f"F{i}" for i in range(1, 6)] + [f"M{i}" for i in range(1, 6)]  # supertonic, sid=index (asumsi)
-EDGE_VOICES = {"F": "id-ID-GadisNeural", "M": "id-ID-ArdiNeural"}
+EDGE_VOICES = {
+    "id": {"F": "id-ID-GadisNeural", "M": "id-ID-ArdiNeural"},
+    "en": {"F": "en-US-AriaNeural", "M": "en-US-GuyNeural"},
+}
 EMOTION_TAGS = ("<laugh>", "<breath>", "<sigh>")
 DEFAULT_VOICES = {"arbo": "default", "tutur": "nina", "supertonic": "F1"}
 TUTUR_VOICES = ("nina", "omar")
@@ -404,9 +407,10 @@ class AsterTTS:
     def _synthesize_edge(self, text, voice, lang, speed, out_path):
         import edge_tts
         gender = (voice or "F")[:1].upper()
-        edge_voice = EDGE_VOICES.get(gender if gender in EDGE_VOICES else "F")
-        if lang and lang != "id":
-            edge_voice = f"{lang}-{lang.upper()}-" + edge_voice.split("-", 2)[-1]
+        if gender not in ("F", "M"):
+            gender = "F"
+        voices = EDGE_VOICES.get((lang or "id").lower()) or EDGE_VOICES["en"]
+        edge_voice = voices[gender]
         rate = f"{round((float(speed) - 1.0) * 100):+d}%"
         proxy = os.environ.get("https_proxy") or os.environ.get("HTTPS_PROXY") or None
         mp3_path = out_path.with_suffix(".mp3")
@@ -455,6 +459,8 @@ class AsterTTS:
 
         if voice and str(voice).lower() in TUTUR_VOICES and engine in ("arbo", "auto"):
             engine = "tutur"  # suara Nina/Omar menentukan mesinnya
+        if engine == "auto" and voice and str(voice).upper() in VOICES:
+            engine = "supertonic"  # suara F1-F5/M1-M5 hanya ada di Supertonic
         if voice and str(voice) != "default" and str(voice).upper() not in VOICES \
                 and str(voice).lower() not in TUTUR_VOICES:
             raise ValueError(f"voice tidak dikenal: {voice} "

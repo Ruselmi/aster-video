@@ -38,3 +38,5 @@ tools/bin/
 tools/opencode/
 tools/kilo/
 tools/capy-install.sh
+tools/ffmpeg/
+debug/
