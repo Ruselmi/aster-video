@@ -443,30 +443,23 @@ function dirBytes(d) {
 async function makePack(pack) {
   const src = pack.src && pack.src();
   if (!src || !fs.existsSync(src)) throw new Error('Sumber model belum ada di mesin ini — unduh dulu via AsterTTS unduh-model.sh');
-  const name = `astervideo-model-${pack.id}.zip`;
-  const zipPath = path.join(DOWNLOADS, name);
+  const name = `astervideo-model-${pack.id}.tar.gz`;
+  const archive = path.join(DOWNLOADS, name);
   const raw = dirBytes(src);
-  if (fs.existsSync(zipPath)) {
+  const sha = () => crypto.createHash('sha256').update(fs.readFileSync(archive)).digest('hex');
+  if (fs.existsSync(archive)) {
     return {file: name, url: '/downloads/' + name, rawBytes: raw,
-      zipBytes: fs.statSync(zipPath).size, cached: true,
-      sha256: crypto.createHash('sha256').update(fs.readFileSync(zipPath)).digest('hex')};
+      zipBytes: fs.statSync(archive).size, cached: true, sha256: sha()};
   }
-  const tmp = fs.mkdtempSync(path.join(DOWNLOADS, '.pack-'));
-  try {
-    const tar = path.join(tmp, 'model.tar');
-    let r = spawnSync('tar', ['-cf', tar, '-C', path.dirname(src), path.basename(src)], {encoding: 'utf8'});
-    if (r.status !== 0) throw new Error('tar gagal: ' + r.stderr.slice(-300));
-    const zst = tar + '.zst';
-    r = spawnSync('zstd', ['-19', '--long=27', '-T0', '-f', '-q', tar, '-o', zst], {encoding: 'utf8', timeout: 600000});
-    if (r.status !== 0) throw new Error('zstd gagal: ' + r.stderr.slice(-300));
-    fs.writeFileSync(path.join(tmp, 'LICENSE-MODEL.txt'),
-      `${pack.name}\nLisensi: ${pack.license}\nIsi: model.tar.zst (zstd -19 --long)\nBuka: unzip lalu zstd -d model.tar.zst && tar -xf model.tar\n`);
-    r = spawnSync('zip', ['-9', '-j', zipPath, zst, path.join(tmp, 'LICENSE-MODEL.txt')], {encoding: 'utf8'});
-    if (r.status !== 0) throw new Error('zip gagal: ' + r.stderr.slice(-300));
-    return {file: name, url: '/downloads/' + name, rawBytes: raw,
-      zstBytes: fs.statSync(zst).size, zipBytes: fs.statSync(zipPath).size, cached: false,
-      sha256: crypto.createHash('sha256').update(fs.readFileSync(zipPath)).digest('hex')};
-  } finally { fs.rmSync(tmp, {recursive: true, force: true}); }
+  // Jalankan tar dari folder downloads dengan path relatif (hindari 'C:' dianggap host oleh GNU tar).
+  const r = spawnSync('tar', ['-czf', name, '-C', path.relative(DOWNLOADS, path.dirname(src)), path.basename(src)],
+    {cwd: DOWNLOADS, encoding: 'utf8', timeout: 900000});
+  if (r.status !== 0) {
+    fs.rmSync(archive, {force: true});
+    throw new Error('tar gagal: ' + ((r.stderr || '') + (r.error ? r.error.message : '')).slice(-300));
+  }
+  return {file: name, url: '/downloads/' + name, rawBytes: raw,
+    zipBytes: fs.statSync(archive).size, cached: false, sha256: sha()};
 }
 
 // ---------- Status mesin AI ----------
@@ -876,6 +869,18 @@ async function installTool(id) {
     wicara: 'ollama pull wicara',
   }[id];
   if (!official) throw new Error(`${opt.nama} terikat lisensi (${opt.lisensi}) — hanya opsi unduh: buka ${opt.url} dan pasang sendiri`);
+  const needs = {
+    opencode: ['curl', 'bash'],
+    kilo: ['npm'],
+    capy: ['curl', 'sh'],
+    bloodmotion: ['curl', 'sha256sum', 'tar'],
+    gemma: ['ollama'],
+    wicara: ['ollama'],
+  }[id] || [];
+  const missing = needs.filter(c => !binPath(c));
+  if (missing.length) {
+    throw new Error(`Installer resmi ${opt.nama} butuh ${needs.join('+')} di terminal perangkat, tapi ${missing.join(', ')} tidak ada di sini. Unduh & pasang manual dari ${opt.url} (di Android pakai Termux/PC).`);
+  }
   const sh = !IS_WIN ? (binPath('sh') || 'sh')
     : [process.env.BASH, 'C:/Program Files/Git/bin/bash.exe', 'C:/Program Files/Git/usr/bin/sh.exe', binPath('sh.exe'), binPath('sh')]
       .find(x => x && fs.existsSync(x)) || null;
@@ -1095,12 +1100,12 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/api/downloads') {
       return send(res, 200, JSON.stringify({opsiUnduh: OPSI_UNDUH, packs: PACKS.map(p => {
         const src = p.src && p.src();
-        const zip = path.join(DOWNLOADS, `astervideo-model-${p.id}.zip`);
+        const zip = path.join(DOWNLOADS, `astervideo-model-${p.id}.tar.gz`);
         return {id: p.id, name: p.name, license: p.license, note: p.note, url: p.url || null,
           sumberAda: !!(src && fs.existsSync(src)),
           rawBytes: src && fs.existsSync(src) ? dirBytes(src) : null,
           zipAda: fs.existsSync(zip), zipBytes: fs.existsSync(zip) ? fs.statSync(zip).size : null,
-          zipUrl: fs.existsSync(zip) ? `/downloads/astervideo-model-${p.id}.zip` : null};
+          zipUrl: fs.existsSync(zip) ? `/downloads/astervideo-model-${p.id}.tar.gz` : null};
       })}));
     }
     if (u.pathname === '/api/downloads/pack' && req.method === 'POST') {

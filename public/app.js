@@ -5,6 +5,32 @@ const apiBase=()=>{const v=(localStorage.getItem('astervideo-backend')||'').trim
   return v||(location.protocol==='file:'?'http://127.0.0.1:8799':'')};
 const api=u=>apiBase()+u;
 const apiUrl=u=>u&&u.startsWith('/')?api(u):u;
+/* Simpan berkas buatan JS. Di APK (WebView) blob: tidak bisa diunduh browser,
+   jadi kirim ke bridge Android (AsterNative.saveBase64) bila tersedia. */
+async function saveBlobFile(name, blob){
+  if(window.AsterNative&&window.AsterNative.saveBase64){
+    try{
+      const u8=new Uint8Array(await blob.arrayBuffer());let bin='';
+      for(let i=0;i<u8.length;i+=0x8000)bin+=String.fromCharCode.apply(null,u8.subarray(i,i+0x8000));
+      const res=window.AsterNative.saveBase64(name, blob.type||'', btoa(bin));
+      toast(res&&res.startsWith('ok')?'Tersimpan di folder Download: '+name:'Gagal simpan: '+res);
+      return;
+    }catch(e){toast('Gagal simpan: '+e.message);return}
+  }
+  const url=URL.createObjectURL(blob);const a=document.createElement('a');
+  a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),8000);
+}
+document.addEventListener('click',ev=>{
+  const a=ev.target&&ev.target.closest?ev.target.closest('a[download]'):null;
+  if(!a)return;
+  const href=a.getAttribute('href')||'';
+  if(href.startsWith('blob:')||href.startsWith('data:')){
+    ev.preventDefault();
+    fetch(href).then(r=>r.blob()).then(b=>saveBlobFile(a.getAttribute('download')||'astervideo-file',b))
+      .catch(e=>toast('Gagal menyimpan: '+e.message));
+  }
+},true);
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const THEMES={ungu:'Ungu Nebula',koral:'Koral Pop',laut:'Laut Dalam',hitam:'Hitam Elegan',sunset:'Senja Emas'};
 const TRANSITIONS={fade:'Fade',slide:'Slide',zoom:'Zoom',whip:'Whip Pan',glitch:'Glitch',blur:'Blur',none:'Tanpa'};
@@ -202,7 +228,7 @@ const PANELS={
    chips($('#f-ccstyle'),[['pop','Pop'],['karaoke','Karaoke kuning'],['neon','Neon'],['minimal','Minimal']],proj.ccStyle,k=>{proj.ccStyle=k;apply();openPanel('cc')});
    $('#f-cctext').oninput=e=>{proj.ccText=e.target.value;apply();draw()};draw();
    $('#f-srt').onclick=async()=>{try{const j=await (await fetch(api('/api/captions'),{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:proj.ccText||proj.voiceText||(proj.title+'. '+proj.sub),duration:proj.duration})})).json();
-     const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([j.srt],{type:'text/plain'}));a.download='captions.srt';a.click()}catch{toast('Backend belum jalan')}}}},
+     await saveBlobFile('captions.srt', new Blob([j.srt],{type:'text/plain'}))}catch{toast('Backend belum jalan')}}}},
  transisi:{title:'Transisi antar-scene',html:()=>`
    <div class="trans-grid">${Object.entries(TRANSITIONS).map(([k,v])=>`<button class="trans-card ${proj.transition===k?'on':''}" data-k="${k}"><span class="trans-demo tr-${k}"></span>${v}</button>`).join('')}</div>
    <p class="muted small">Transisi ala CapCut diterapkan di tengah video (scene 1 → scene 2) dan ikut ter-render Bloodmotion: fade, slide, zoom, whip pan, glitch, blur.</p>`,

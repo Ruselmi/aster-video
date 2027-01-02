@@ -1000,37 +1000,32 @@ fn run_ok(cmd: &mut Command, what: &str) -> Result<(), String> {
     else { Err(format!("{} gagal: {}", what, tail(&String::from_utf8_lossy(&o.stderr), 300))) }
 }
 fn make_pack(cfg: &Cfg, pack: &Pack) -> Result<Value, String> {
+    // Arsip .tar.gz dibuat di dalam proses (tar + flate2) — tanpa tar/zstd/zip eksternal,
+    // jadi tombol unduh model juga jalan di HP Android.
     let src = pack.src.map(|p| cfg.tts.join(p)).filter(|p| p.exists())
         .ok_or("Sumber model belum ada di mesin ini — unduh dulu via AsterTTS unduh-model.sh")?;
-    let name = format!("astervideo-model-{}.zip", pack.id);
-    let zip_path = cfg.downloads.join(&name);
+    let name = format!("astervideo-model-{}.tar.gz", pack.id);
+    let archive = cfg.downloads.join(&name);
     let raw = dir_bytes(&src);
-    if zip_path.exists() {
+    if archive.exists() {
         return Ok(json!({"file": name, "url": format!("/downloads/{}", name), "rawBytes": raw,
-            "zipBytes": std::fs::metadata(&zip_path).map(|m| m.len()).unwrap_or(0),
-            "cached": true, "sha256": sha256_file(&zip_path)}));
+            "zipBytes": std::fs::metadata(&archive).map(|m| m.len()).unwrap_or(0),
+            "cached": true, "sha256": sha256_file(&archive)}));
     }
-    let tmp = cfg.downloads.join(format!(".pack-{}", now36()));
-    std::fs::create_dir_all(&tmp).map_err(|e| e.to_string())?;
-    let result = (|| -> Result<Value, String> {
-        let tar = tmp.join("model.tar");
-        run_ok(Command::new("tar").args(["-cf", &tar.to_string_lossy(), "-C",
-            &src.parent().unwrap().to_string_lossy(), &src.file_name().unwrap().to_string_lossy()]), "tar")?;
-        let zst = tmp.join("model.tar.zst");
-        run_ok(Command::new("zstd").args(["-19", "--long=27", "-T0", "-f", "-q",
-            &tar.to_string_lossy(), "-o", &zst.to_string_lossy()]), "zstd")?;
-        let lic = tmp.join("LICENSE-MODEL.txt");
-        std::fs::write(&lic, format!("{}\nLisensi: {}\nIsi: model.tar.zst (zstd -19 --long)\nBuka: unzip lalu zstd -d model.tar.zst && tar -xf model.tar\n",
-            pack.name, pack.license)).map_err(|e| e.to_string())?;
-        run_ok(Command::new("zip").args(["-9", "-j", &zip_path.to_string_lossy(),
-            &zst.to_string_lossy(), &lic.to_string_lossy()]), "zip")?;
-        Ok(json!({"file": name, "url": format!("/downloads/{}", name), "rawBytes": raw,
-            "zstBytes": std::fs::metadata(&zst).map(|m| m.len()).unwrap_or(0),
-            "zipBytes": std::fs::metadata(&zip_path).map(|m| m.len()).unwrap_or(0),
-            "cached": false, "sha256": sha256_file(&zip_path)}))
-    })();
-    let _ = std::fs::remove_dir_all(&tmp);
-    result
+    let _ = std::fs::create_dir_all(&cfg.downloads);
+    let base = src.file_name().ok_or("nama folder model tidak valid")?.to_os_string();
+    let out = std::fs::File::create(&archive).map_err(|e| e.to_string())?;
+    let gz = flate2::write::GzEncoder::new(out, flate2::Compression::best());
+    let mut builder = tar::Builder::new(gz);
+    if let Err(e) = builder.append_dir_all(&base, &src) {
+        drop(builder);
+        let _ = std::fs::remove_file(&archive);
+        return Err(format!("arsip model gagal: {}", e));
+    }
+    builder.finish().map_err(|e| e.to_string())?;
+    Ok(json!({"file": name, "url": format!("/downloads/{}", name), "rawBytes": raw,
+        "zipBytes": std::fs::metadata(&archive).map(|m| m.len()).unwrap_or(0),
+        "cached": false, "sha256": sha256_file(&archive)}))
 }
 
 // ---------- Status mesin AI + chat lokal ----------
@@ -1252,6 +1247,28 @@ fn install_tool(cfg: &Cfg, id: &str) -> Result<Value, String> {
         "wicara" => "ollama pull wicara".to_string(),
         other => return Err(format!("alat {} tidak dikenal", other)),
     };
+    let needs: &[&str] = match id {
+        "opencode" => &["curl", "bash"],
+        "kilo" => &["npm"],
+        "capy" => &["curl", "sh"],
+        "bloodmotion" => &["curl", "sha256sum", "tar"],
+        "gemma" | "wicara" => &["ollama"],
+        _ => &[],
+    };
+    let missing: Vec<&str> = needs.iter().filter(|n| which(n).is_none()).cloned().collect();
+    if !missing.is_empty() {
+        let url = match id {
+            "opencode" => "https://opencode.ai",
+            "kilo" => "https://kilo.ai",
+            "capy" => "https://capy.ai",
+            "bloodmotion" => "https://github.com/bikinmotion/bloodmotion/releases",
+            "gemma" => "https://huggingface.co/google/gemma-3-270m-it",
+            "wicara" => "https://huggingface.co/models?search=wicara",
+            _ => "https://github.com/Ruselmi/aster-video",
+        };
+        return Err(format!("Installer resmi {} butuh {} di terminal perangkat, tapi {} tidak ada di sini. Unduh & pasang manual dari {} (di Android pakai Termux/PC).",
+            id, needs.join("+"), missing.join(", "), url));
+    }
     let (ok, code, text) = shell_run(&cfg.root, &cmd);
     let bin = match id {
         "opencode" => which("opencode"),
@@ -1588,13 +1605,13 @@ fn handle(cfg: Cfg, jobs: Jobs, mut stream: TcpStream) {
         (_, "/api/downloads") => {
             let packs: Vec<Value> = PACKS.iter().map(|p| {
                 let src = p.src.map(|x| cfg.tts.join(x));
-                let zip = cfg.downloads.join(format!("astervideo-model-{}.zip", p.id));
+                let zip = cfg.downloads.join(format!("astervideo-model-{}.tar.gz", p.id));
                 json!({"id": p.id, "name": p.name, "license": p.license, "note": p.note, "url": p.url,
                     "sumberAda": src.as_ref().map(|x| x.exists()).unwrap_or(false),
                     "rawBytes": src.as_ref().filter(|x| x.exists()).map(|x| dir_bytes(x)),
                     "zipAda": zip.exists(),
                     "zipBytes": if zip.exists() { json!(std::fs::metadata(&zip).map(|m| m.len()).unwrap_or(0)) } else { Value::Null },
-                    "zipUrl": if zip.exists() { json!(format!("/downloads/astervideo-model-{}.zip", p.id)) } else { Value::Null }})
+                    "zipUrl": if zip.exists() { json!(format!("/downloads/astervideo-model-{}.tar.gz", p.id)) } else { Value::Null }})
             }).collect();
             send_json(&mut stream, 200, &json!({"packs": packs}));
         }

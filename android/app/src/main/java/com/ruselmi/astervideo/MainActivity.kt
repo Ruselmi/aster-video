@@ -21,6 +21,38 @@ class MainActivity : Activity() {
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var backend: Process? = null
 
+    /** Simpan berkas buatan JS (blob: tidak bisa diunduh WebView) ke folder Download. */
+    inner class NativeBridge {
+        @JavascriptInterface
+        fun saveBase64(name: String, mime: String, b64: String): String {
+            return try {
+                val clean = name.replace(Regex("[^A-Za-z0-9._-]"), "_").ifEmpty { "astervideo-file" }
+                val bytes = Base64.decode(b64, Base64.DEFAULT)
+                val mt = if (mime.isNotBlank()) mime else "application/octet-stream"
+                if (Build.VERSION.SDK_INT >= 29) {
+                    val values = ContentValues().apply {
+                        put(MediaStore.MediaColumns.DISPLAY_NAME, clean)
+                        put(MediaStore.MediaColumns.MIME_TYPE, mt)
+                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    }
+                    val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: return "gagal: MediaStore menolak"
+                    contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                    "ok:Download/" + clean
+                } else {
+                    @Suppress("DEPRECATION")
+                    val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                    dir.mkdirs()
+                    val f = File(dir, clean)
+                    f.writeBytes(bytes)
+                    "ok:" + f.absolutePath
+                }
+            } catch (e: Exception) {
+                "gagal: " + (e.message ?: "unknown")
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         web = WebView(this)
@@ -33,6 +65,7 @@ class MainActivity : Activity() {
             mediaPlaybackRequiresUserGesture = false
             cacheMode = WebSettings.LOAD_DEFAULT
         }
+        web.addJavascriptInterface(NativeBridge(), "AsterNative")
         web.webViewClient = WebViewClient()
         web.webChromeClient = object : WebChromeClient() {
             override fun onShowFileChooser(
